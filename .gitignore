@@ -1,0 +1,14 @@
+# Godot 4 cache & local editor files
+.godot/
+.import/
+*.translation
+
+# Compiled build artifacts (distributed via GitHub Releases)
+builds/
+
+# Temporary files & logs
+*.tmp
+*.log
+*.swp
+*~
+.DS_Store
