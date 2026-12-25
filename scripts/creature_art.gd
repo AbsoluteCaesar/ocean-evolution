@@ -144,6 +144,11 @@ static func get_art(sp: Dictionary) -> Dictionary:
 		"larva": _larva(m, a, info)
 		"bear": _bear(m, a, info)
 		"seahorse": _seahorse(m, a, info)
+		"axolotl": _axolotl(m, a, info)
+		"nautilus": _nautilus(m, a, info)
+		"man_o_war": _man_o_war(m, a, info, rng)
+		"flatfish": _flatfish(m, a, info, rng)
+		"hippo": _hippo(m, a, info)
 	info["mesh"] = m.mesh()
 	_cache[id] = info
 	return info
@@ -381,6 +386,22 @@ static func _fish(m: MB, a: Dictionary, info: Dictionary, rng: RandomNumberGener
 			_fin_bot(m, bd, 10.0, bd.xp + 4.0, H * 1.0, 16.0, fc, "front")
 		"sail_small":
 			_fin_top(m, bd, 28.0, 14.0, H * 1.1, 4.0, fc, "front")
+		"sail_huge":
+			_fin_top(m, bd, 30.0, -22.0, H * 2.45, 6.0, fc, "sail")
+			for si in 9:
+				var sx: float = lerpf(26.0, -18.0, float(si) / 8.0)
+				m.ribbon(PackedVector2Array([Vector2(sx, bd.top(sx)), Vector2(sx - 4.0, bd.top(sx) - H * (2.1 - float(si) * 0.14))]), 0.8, 0.4, _lt(c3, 0.25))
+		"lion":
+			for li in 11:
+				var sx: float = lerpf(28.0, -20.0, float(li) / 10.0)
+				var sy: float = bd.top(sx)
+				var sp_h: float = H * (1.55 + 0.35 * sin(float(li) * 0.6))
+				var s_col: Color = c1 if li % 2 == 0 else c2
+				m.ribbon(PackedVector2Array([Vector2(sx, sy + 1.0), Vector2(sx - 5.0 - float(li) * 0.6, sy - sp_h)]), 2.2, 0.5, s_col)
+			for li in 6:
+				var sx: float = lerpf(6.0, -22.0, float(li) / 5.0)
+				var sy: float = bd.bot(sx)
+				m.ribbon(PackedVector2Array([Vector2(sx, sy - 1.0), Vector2(sx - 5.0, sy + H * 1.15)]), 1.8, 0.5, c2 if li % 2 == 0 else c1)
 		"mola":
 			_fin_top(m, bd, -18.0, -32.0, H * 0.95, 10.0, fc, "round")
 			_fin_bot(m, bd, -18.0, -32.0, H * 0.95, 10.0, fc, "round")
@@ -389,7 +410,7 @@ static func _fish(m: MB, a: Dictionary, info: Dictionary, rng: RandomNumberGener
 				var by := bd.top(sx)
 				m.tri(Vector2(sx + 2.0, by + 1), Vector2(sx - 2.5, by - H * 0.9), Vector2(sx - 2.0, by + 1), _dk(c1, 0.3))
 			_fin_top(m, bd, -6.0, -20.0, H * 0.5, 2.0, fc)
-	if a.get("anal", true) and dorsal != "angel" and dorsal != "mola":
+	if a.get("anal", true) and dorsal != "angel" and dorsal != "mola" and dorsal != "lion":
 		if a.get("anal_long", false):
 			_fin_bot(m, bd, 5.0, bd.xp + 2.0, H * 0.4, 1.0, fc, "low")
 		else:
@@ -399,6 +420,11 @@ static func _fish(m: MB, a: Dictionary, info: Dictionary, rng: RandomNumberGener
 	var mid := c1.lerp(c2, 0.55)
 	m.bands(cv[0], cv[1], [[0.0, _dk(c1, 0.12)], [0.25, c1], [0.55, mid], [1.0, c2]])
 	_pattern(m, bd, a, rng)
+	if a.get("remora", false):
+		m.ellipse(Vector2(31.0, bd.top(31.0) + 0.6), 11.0, 2.0, _dk(c1, 0.32), 0.0, 12, 0.0)
+		for ri in 6:
+			var rx: float = 23.0 + float(ri) * 3.0
+			m.ribbon(PackedVector2Array([Vector2(rx, bd.top(rx) - 1.0), Vector2(rx, bd.top(rx) + 2.0)]), 0.8, 0.8, _lt(c2, 0.2), 0.0)
 	if a.has("throat"):
 		m.ellipse(Vector2(bd.xn - 12.0, bd.bot(bd.xn - 12.0) * 0.5), 7.0, bd.hh(bd.xn - 12.0) * 0.45, a.throat)
 	if a.has("line"):
@@ -436,14 +462,30 @@ static func _fish(m: MB, a: Dictionary, info: Dictionary, rng: RandomNumberGener
 	m.ribbon(gp, 0.9, 0.9, _al(_dk(c1, 0.45), 0.55))
 	# --- рот
 	_mouth(m, bd, a, info)
-	# --- грудной плавник
-	if a.get("pect", true):
+	# --- грудной плавник / крылья летучей рыбы / веер крылатки
+	if a.get("wings", false):
+		var px := bd.xn - (bd.xn - bd.xp) * 0.26
+		_pect(m, Vector2(px, bd.bot(px) * 0.1), 46.0, Color(0.68, 0.86, 0.98, 0.72), 0.22, 0.30)
+		_pect(m, Vector2(px - 22.0, bd.bot(px - 22.0) * 0.45), 22.0, Color(0.68, 0.86, 0.98, 0.62), 0.38, 0.24)
+	elif dorsal == "lion":
+		var px := bd.xn - (bd.xn - bd.xp) * 0.28
+		for wi in 6:
+			var ang: float = 0.2 + float(wi) * 0.22
+			m.ribbon(PackedVector2Array([Vector2(px, 2.0), Vector2(px - cos(ang) * 28.0, 2.0 + sin(ang) * 28.0)]), 2.4, 0.5, c2 if wi % 2 == 0 else c1, 0.0, Color(0, 0, 0, 0), Vector2(px, 2.0), 28.0, 1.0)
+	elif a.get("pect", true):
 		var px := bd.xn - (bd.xn - bd.xp) * 0.3
 		_pect(m, Vector2(px, bd.bot(px) * 0.3), H * 0.9 + 3.0, _al(_lt(c3, 0.1), 0.8))
-	# --- глаз
+	# --- глаз / прозрачный купол бочкоглаза
 	var ex := bd.xn - (bd.xn - bd.xp) * 0.12
 	var er: float = a.get("eye", 3.5)
-	_eye(m, Vector2(ex, bd.top(ex) * 0.35), er, a.get("ec", Color(0.85, 0.78, 0.45)))
+	if a.get("barreleye", false):
+		m.ellipse(Vector2(36.0, -5.5), 14.0, 10.5, Color(0.55, 0.85, 0.95, 0.28), -0.05, 18, 0.0)
+		m.ellipse(Vector2(36.0, -7.5), 10.0, 5.5, Color(0.85, 0.98, 1.0, 0.22), -0.05, 14, 0.0)
+		m.ellipse(Vector2(38.0, -6.0), 3.6, 5.2, Color(0.18, 0.96, 0.42, 0.95), 0.0, 12, 0.0)
+		m.ellipse(Vector2(38.0, -8.5), 2.8, 2.0, Color(0.75, 1.0, 0.65, 0.98), 0.0, 10, 0.0)
+		info.glow.append(Vector2(38.0, -7.5))
+	else:
+		_eye(m, Vector2(ex, bd.top(ex) * 0.35), er, a.get("ec", Color(0.85, 0.78, 0.45)))
 	# --- усы
 	if a.has("barbels"):
 		var bl: float = a.barbels
@@ -555,6 +597,21 @@ static func _pattern(m: MB, bd: Body, a: Dictionary, rng: RandomNumberGenerator)
 				var x: float = lerp(bd.xn - 12.0, bd.xp + 2.0, t)
 				lp.append(Vector2(x, lerp(bd.top(x) * 0.55, bd.bot(x) * 0.1, sin(t * PI) * 0.8)))
 			m.ribbon(lp, bd.H * 0.35, bd.H * 0.15, pc)
+		"cleaner":
+			var lp := PackedVector2Array()
+			for i in 12:
+				var t := float(i) / 11.0
+				var x: float = lerpf(bd.xn - 4.0, bd.xp, t)
+				lp.append(Vector2(x, 0.0))
+			m.ribbon(lp, bd.H * 0.45, bd.H * 0.95, Color(0.05, 0.06, 0.10))
+			m.ribbon(lp, bd.H * 0.18, bd.H * 0.28, Color(0.22, 0.88, 1.0))
+		"zebra":
+			for zi in 8:
+				var xc: float = lerpf(bd.xn - 10.0, bd.xp + 6.0, float(zi) / 7.0)
+				var pts := PackedVector2Array([
+					Vector2(xc + 2.2, bd.top(xc) + 0.3), Vector2(xc - 2.2, bd.top(xc) + 0.3),
+					Vector2(xc - 1.6, bd.bot(xc) - 0.3), Vector2(xc + 2.6, bd.bot(xc) - 0.3)])
+				m.poly(pts, _al(pc, 0.88))
 
 static func _mouth(m: MB, bd: Body, a: Dictionary, info: Dictionary) -> void:
 	var kind: String = a.get("mouth", "")
@@ -570,6 +627,17 @@ static func _mouth(m: MB, bd: Body, a: Dictionary, info: Dictionary) -> void:
 					var x := bd.xn - 1.0 - i * l / 5.0
 					m.tri(Vector2(x, 1.0), Vector2(x - 1.0, 2.8), Vector2(x - 2.0, 1.2), Color(0.97, 0.95, 0.9))
 					m.tri(Vector2(x - 1.0, 2.2), Vector2(x - 1.8, 0.4), Vector2(x - 2.6, 2.0), Color(0.97, 0.95, 0.9))
+		"viper":
+			var mouth := PackedVector2Array([Vector2(bd.xn + 2, -1), Vector2(bd.xn - 15, 2.5), Vector2(bd.xn + 3, 8)])
+			m.poly(mouth, Color(0.06, 0.03, 0.08))
+			for i in 6:
+				var x := bd.xn + 1.0 - float(i) * 2.4
+				var fang: float = 5.5 - float(i) * 0.55
+				m.tri(Vector2(x + 0.6, 0.0), Vector2(x, fang), Vector2(x - 0.6, 0.0), Color(0.92, 0.98, 1.0))
+				m.tri(Vector2(x + 0.5, 6.2), Vector2(x + 0.4, 6.2 - fang * 1.15), Vector2(x - 0.5, 6.2), Color(0.92, 0.98, 1.0))
+			m.ribbon(PackedVector2Array([Vector2(bd.xn - 4, 4), Vector2(bd.xn + 8, 12), Vector2(bd.xn + 16, 8)]), 0.8, 0.5, Color(0.3, 0.95, 0.9))
+			m.circle(Vector2(bd.xn + 16, 8), 2.2, Color(0.45, 1.0, 0.95), 8, 0.0)
+			info.glow.append(Vector2(bd.xn + 16, 8))
 		"angler":
 			var mouth := PackedVector2Array([Vector2(bd.xn + 2, -2), Vector2(bd.xn - 16, 2), Vector2(bd.xn + 3, 10)])
 			m.poly(mouth, Color(0.08, 0.02, 0.03))
@@ -636,12 +704,27 @@ static func _eel(m: MB, a: Dictionary, info: Dictionary, rng: RandomNumberGenera
 		for i in 6:
 			var x := 44.0 - i * 3.0
 			m.ribbon(PackedVector2Array([Vector2(x, bd.top(x)), Vector2(x - 4.0, bd.top(x) - 16.0 + i)]), 1.4, 0.6, c3)
+	elif a.get("sea_snake", false):
+		# Уплощённый плавательный хвост морской змеи
+		_fin_top(m, bd, -26.0, -50.0, bd.H * 1.35, 0.0, _al(c1, 0.92), "low")
+		_fin_bot(m, bd, -26.0, -50.0, bd.H * 1.35, 0.0, _al(c2, 0.92), "low")
 	else:
 		_fin_top(m, bd, 20.0, -50.0, bd.H * 0.7, 0.0, _al(c3, 0.85), "low")
-	_fin_bot(m, bd, 0.0 if not a.get("anal_fin", false) else 30.0, -50.0, bd.H * (0.6 if not a.get("anal_fin", false) else 1.1), 0.0, _al(c3.lerp(c2, 0.5), 0.85), "low")
+	if not a.get("sea_snake", false):
+		_fin_bot(m, bd, 0.0 if not a.get("anal_fin", false) else 30.0, -50.0, bd.H * (0.6 if not a.get("anal_fin", false) else 1.1), 0.0, _al(c3.lerp(c2, 0.5), 0.85), "low")
 	var cv := bd.curves(40)
 	m.bands(cv[0], cv[1], [[0.0, _dk(c1, 0.15)], [0.35, c1], [0.75, c1.lerp(c2, 0.7)], [1.0, c2]])
+	if a.get("sea_snake", false):
+		for si in 14:
+			var sx: float = lerpf(44.0, -46.0, float(si) / 13.0)
+			m.poly(PackedVector2Array([
+				Vector2(sx + 1.8, bd.top(sx)), Vector2(sx - 1.8, bd.top(sx)),
+				Vector2(sx - 1.8, bd.bot(sx)), Vector2(sx + 1.8, bd.bot(sx))]), Color(0.08, 0.09, 0.12))
 	_pattern(m, bd, a, rng)
+	if a.get("frilled", false):
+		for fi in 6:
+			var gx: float = 38.0 - float(fi) * 2.1
+			m.ribbon(PackedVector2Array([Vector2(gx, bd.top(gx) * 0.85), Vector2(gx - 1.5, bd.bot(gx) * 0.85)]), 1.5, 1.3, Color(0.55, 0.16, 0.20, 0.9))
 	if a.get("mouth", "") == "gulper":
 		_mouth(m, bd, a, info)
 		m.circle(Vector2(-50, 0), 2.5, Color(1.0, 0.4, 0.6), 8, 1.0)
@@ -653,7 +736,8 @@ static func _eel(m: MB, a: Dictionary, info: Dictionary, rng: RandomNumberGenera
 			for i in 4:
 				var x := 49.0 - i * 2.0
 				m.tri(Vector2(x, 0.5), Vector2(x - 0.6, 2.2), Vector2(x - 1.2, 0.6), Color(1, 1, 0.95))
-		_pect(m, Vector2(38, bd.bot(38) * 0.3), bd.H * 1.3, _al(c3, 0.8), 0.5)
+		if not a.get("sea_snake", false):
+			_pect(m, Vector2(38, bd.bot(38) * 0.3), bd.H * 1.3, _al(c3, 0.8), 0.5)
 	_eye(m, Vector2(46, bd.top(46) * 0.4), a.get("eye", 2.5), Color(0.8, 0.7, 0.3))
 	info.mouth = Vector2(49, 0.5)
 	info.anim.amp = max(3.5, bd.H * 0.9)
@@ -676,13 +760,31 @@ static func _shark(m: MB, a: Dictionary, info: Dictionary, rng: RandomNumberGene
 	var c3: Color = a.get("c3", c1)
 	var small: bool = a.get("small_fins", false)
 	var fk := 0.55 if small else 1.0
-	_tail(m, bd, "heter", 1.05, c3)
+	if a.get("whip_tail", false):
+		# Лисья акула: гигантский хлыстообразный верхний хвост!
+		var px := bd.xp + 2.0
+		var ph := bd.hh(bd.xp) * 0.9 + 0.5
+		m.poly(PackedVector2Array([
+			Vector2(px, -ph), Vector2(px - 22.0, -bd.H * 1.2), Vector2(px - 58.0, -bd.H * 1.95),
+			Vector2(px - 44.0, -bd.H * 1.25), Vector2(px - 14.0, -bd.H * 0.1),
+			Vector2(px - 16.0, bd.H * 0.75), Vector2(px - 9.0, bd.H * 0.55), Vector2(px, ph)]), c3)
+	else:
+		_tail(m, bd, "heter", 1.05, c3)
 	_shark_fin(m, bd, 10.0, 16.0, bd.H * 1.2 * fk, c3)
 	_shark_fin(m, bd, -16.0, 6.0, bd.H * 0.45 * fk, c3)
 	_shark_fin(m, bd, -14.0, 6.0, bd.H * 0.4 * fk, c3, true)
 	_shark_fin(m, bd, 2.0, 7.0, bd.H * 0.45 * fk, c3, true)
 	var cv := bd.curves(28)
 	m.bands(cv[0], cv[1], [[0.0, _dk(c1, 0.15)], [0.3, c1], [0.5, c1.lerp(c2, 0.2)], [0.62, c2], [1.0, c2]])
+	if a.get("whale_shark", false):
+		# Клетчатый узор белых пятен и тонких линий китовой акулы
+		for i in 7:
+			var lx: float = lerpf(28.0, -24.0, float(i) / 6.0)
+			m.ribbon(PackedVector2Array([Vector2(lx, bd.top(lx) * 0.92), Vector2(lx, bd.bot(lx) * 0.15)]), 0.65, 0.55, Color(0.92, 0.95, 0.98, 0.48))
+		for i in 38:
+			var sx := rng.randf_range(-26.0, 38.0)
+			var sy := rng.randf_range(bd.top(sx) * 0.88, bd.bot(sx) * 0.18)
+			m.circle(Vector2(sx, sy), rng.randf_range(0.75, 1.45), Color(0.94, 0.96, 0.98, 0.78), 7)
 	if a.has("tips"):
 		var tc: Color = a.tips
 		m.ellipse(Vector2(-6.5, bd.top(10.0) - bd.H * 1.05 * fk), 2.8, 1.8, tc, 0.35, 8)
@@ -699,9 +801,25 @@ static func _shark(m: MB, a: Dictionary, info: Dictionary, rng: RandomNumberGene
 	# рот
 	var mp := PackedVector2Array([Vector2(46.0, bd.bot(46.0) * 0.65), Vector2(41.0, bd.bot(41.0) * 0.8), Vector2(35.0, bd.bot(35.0) * 0.55)])
 	m.ribbon(mp, 1.2, 0.8, Color(0.25, 0.1, 0.1, 0.85))
-	for i in 5:
-		var p := mp[0].lerp(mp[2], i / 5.0)
-		m.tri(p + Vector2(0.8, 0), p + Vector2(0, -1.6), p + Vector2(-0.8, 0), Color(1, 1, 0.95, 0.9))
+	if not a.get("whale_shark", false):
+		for i in 5:
+			var p := mp[0].lerp(mp[2], i / 5.0)
+			m.tri(p + Vector2(0.8, 0), p + Vector2(0, -1.6), p + Vector2(-0.8, 0), Color(1, 1, 0.95, 0.9))
+	if a.get("goblin", false):
+		# Вытянутый рострум-клинок и выдвижная пасть акулы-домового
+		m.poly(PackedVector2Array([Vector2(44, -bd.H * 0.5), Vector2(72, -bd.H * 0.28), Vector2(72, -bd.H * 0.06), Vector2(45, bd.H * 0.05)]), _lt(c1, 0.14), 0.0)
+		m.poly(PackedVector2Array([Vector2(48, bd.H * 0.12), Vector2(58, bd.H * 0.35), Vector2(54, bd.H * 0.82), Vector2(40, bd.H * 0.75)]), Color(0.65, 0.24, 0.28), 0.0)
+		for ti in 6:
+			var tx: float = 55.0 - float(ti) * 2.2
+			m.tri(Vector2(tx + 0.5, bd.H * 0.36), Vector2(tx, bd.H * 0.72), Vector2(tx - 0.5, bd.H * 0.36), Color(1, 0.98, 0.92), 0.0)
+	if a.has("saw"):
+		# Зубчатая пила рыбы-пилы!
+		var sl: float = float(a.saw)
+		m.poly(PackedVector2Array([Vector2(46, -1.8), Vector2(46 + sl, -0.7), Vector2(46 + sl, 0.7), Vector2(46, 1.8)]), _dk(c1, 0.08), 0.0)
+		for ti in 9:
+			var tx: float = 52.0 + float(ti) * (sl - 8.0) / 8.0
+			m.tri(Vector2(tx - 0.8, -1.0), Vector2(tx + 0.2, -4.4), Vector2(tx + 1.0, -1.0), Color(0.92, 0.90, 0.82), 0.0)
+			m.tri(Vector2(tx - 0.8, 1.0), Vector2(tx + 0.2, 4.4), Vector2(tx + 1.0, 1.0), Color(0.92, 0.90, 0.82), 0.0)
 	if a.get("hammer", false):
 		m.poly(PackedVector2Array([Vector2(44, -bd.H * 1.15), Vector2(51.5, -bd.H * 1.05), Vector2(51.5, bd.H * 0.7),
 			Vector2(46, bd.H * 0.75), Vector2(43, 0)]), _dk(c1, 0.05), 0.0)
@@ -713,7 +831,7 @@ static func _shark(m: MB, a: Dictionary, info: Dictionary, rng: RandomNumberGene
 	var pl := bd.H * 1.6 * fk + 4.0
 	m.poly_flap(PackedVector2Array([pp + Vector2(3, -1), pp + Vector2(-pl * 0.55, pl * 0.75), pp + Vector2(-pl * 0.78, pl * 0.9),
 		pp + Vector2(-pl * 0.55, pl * 0.4), pp + Vector2(-6, 1)]), _dk(c3, 0.05), pp, pl, 1.0)
-	info.mouth = Vector2(46, 2)
+	info.mouth = Vector2(46.0 + float(a.get("saw", 0.0)) * 0.65 + (14.0 if a.get("goblin", false) else 0.0), 2.0)
 	info.anim.amp = 2.6
 	info.anim.head_x = 18.0
 	info.anim.freq = 5.0
@@ -858,17 +976,34 @@ static func _seal(m: MB, a: Dictionary, info: Dictionary, rng: RandomNumberGener
 	var c1: Color = a.c1
 	var c2: Color = a.c2
 	var pc: Color = a.get("pc", _dk(c1, 0.4))
-	# задние ласты
-	for s in [-1.0, 1.0]:
-		var base := Vector2(-34, s * 2.0)
-		m.poly_flap(PackedVector2Array([base + Vector2(2, -2), base + Vector2(-14, s * 3.0 - 4.0), base + Vector2(-17, s * 5.0),
-			base + Vector2(-13, s * 7.0 + 2.0), base + Vector2(2, 2)]), _dk(c1, 0.15), base, 17.0, 1.0, s)
+	# задние ласты (или лопатообразный хвост ламантина / хвост калана)
+	if a.get("manatee", false):
+		m.ellipse(Vector2(-40, 0), 14.0, 12.0, _dk(c1, 0.12), 0.0, 18, 1.0)
+	elif a.get("otter", false):
+		m.ribbon(PackedVector2Array([Vector2(-30, 1), Vector2(-46, 2), Vector2(-60, 0)]), 8.5, 3.2, _dk(c1, 0.15), 1.0)
+	else:
+		for s in [-1.0, 1.0]:
+			var base := Vector2(-34, s * 2.0)
+			m.poly_flap(PackedVector2Array([base + Vector2(2, -2), base + Vector2(-14, s * 3.0 - 4.0), base + Vector2(-17, s * 5.0),
+				base + Vector2(-13, s * 7.0 + 2.0), base + Vector2(2, 2)]), _dk(c1, 0.15), base, 17.0, 1.0, s)
 	var cv := bd.curves(26)
 	m.bands(cv[0], cv[1], [[0.0, _dk(c1, 0.1)], [0.4, c1], [0.75, c1.lerp(c2, 0.7)], [1.0, c2]])
-	for i in 22:
-		var x := rng.randf_range(-30.0, 36.0)
-		var y := rng.randf_range(bd.top(x) * 0.85, bd.bot(x) * 0.3)
-		m.ellipse(Vector2(x, y), rng.randf_range(0.8, 1.8), rng.randf_range(0.6, 1.3), _al(pc, 0.6), rng.randf() * 3.0, 6)
+	if not a.get("walrus", false) and not a.get("manatee", false) and not a.get("otter", false):
+		var sp_cnt := 34 if a.get("leopard", false) else 22
+		for i in sp_cnt:
+			var x := rng.randf_range(-30.0, 36.0)
+			var y := rng.randf_range(bd.top(x) * 0.85, bd.bot(x) * 0.45)
+			m.ellipse(Vector2(x, y), rng.randf_range(0.9, 2.2), rng.randf_range(0.7, 1.5), _al(pc, 0.72), rng.randf() * 3.0, 6)
+	if a.get("walrus", false):
+		# Мощные бивни и пышные усы моржа!
+		m.ellipse(Vector2(47, 4), 5.5, 4.2, _lt(c2, 0.1), 0.0, 10, 0.0)
+		m.poly(PackedVector2Array([Vector2(46, 4), Vector2(49, 4), Vector2(47, 25), Vector2(44, 24)]), Color(0.96, 0.93, 0.84), 0.0)
+		m.poly(PackedVector2Array([Vector2(42, 4), Vector2(45, 4), Vector2(43, 22), Vector2(40, 21)]), Color(0.92, 0.89, 0.78), 0.0)
+		for k in 5:
+			m.ribbon(PackedVector2Array([Vector2(47, 3.0 + k * 0.5), Vector2(54, 4.0 + k * 1.4)]), 0.6, 0.3, Color(0.86, 0.80, 0.70, 0.9), 0.0)
+	if a.get("otter", false):
+		m.ellipse(Vector2(44, -2), 7.5, 6.2, _lt(c2, 0.15), 0.0, 12, 0.0)
+		m.circle(Vector2(38, -8), 2.4, _dk(c1, 0.15), 8, 0.0)
 	m.ellipse(Vector2(50.5, 0.5), 1.6, 1.2, Color(0.1, 0.08, 0.08), 0.0, 8)
 	for k in 3:
 		m.ribbon(PackedVector2Array([Vector2(48, 2.0 + k * 0.6), Vector2(54, 1.0 + k * 2.2), Vector2(58, 1.5 + k * 3.5)]), 0.4, 0.2, Color(0.9, 0.9, 0.85, 0.8))
@@ -909,23 +1044,28 @@ static func _penguin(m: MB, a: Dictionary, info: Dictionary) -> void:
 	info.anim.flap_amp = 5.0
 	info.anim.flap_freq = 9.0
 
-# ============================================================ КРОКОДИЛ / МОЗАЗАВР
+# ============================================================ КРОКОДИЛ / МОЗАЗАВР / МОРСКАЯ ИГУАНА
 
 static func _croc(m: MB, a: Dictionary, info: Dictionary) -> void:
 	var c1: Color = a.c1
 	var c2: Color = a.c2
 	var c3: Color = a.get("c3", _dk(c1, 0.3))
 	var fl: bool = a.get("flippers", false)
+	var ig: bool = a.get("iguana", false)
 	var bd := Body.new()
-	bd.xn = 50.0
+	bd.xn = 50.0 if not ig else 38.0
 	bd.xp = -50.0
 	bd.custom = func(u: float) -> float:
-		var x := 50.0 - u * 100.0
+		var x := bd.xn - u * (bd.xn - bd.xp)
 		if fl:
 			if x > 30.0: return lerp(2.0, 6.5, (50.0 - x) / 20.0)
 			if x > 20.0: return 6.5 + (30.0 - x) * 0.1
 			if x > -15.0: return 8.0 + sin((20.0 - x) / 35.0 * PI) * 2.0
 			return lerp(8.0, 1.5, (-15.0 - x) / 35.0)
+		if ig:
+			if x > 22.0: return lerpf(3.2, 6.5, (38.0 - x) / 16.0)
+			if x > -12.0: return 7.2 + sin((22.0 - x) / 34.0 * PI) * 1.4
+			return lerpf(6.5, 0.8, (-12.0 - x) / 38.0)
 		if x > 28.0: return lerp(2.0, 4.6, (50.0 - x) / 22.0)
 		if x > 18.0: return lerp(4.6, 5.8, (28.0 - x) / 10.0)
 		if x > 12.0: return 5.2
@@ -950,21 +1090,27 @@ static func _croc(m: MB, a: Dictionary, info: Dictionary) -> void:
 		top[i].y *= 0.8
 	m.bands(top, cv[1], [[0.0, _dk(c1, 0.2)], [0.4, c1], [0.62, c1.lerp(c2, 0.6)], [1.0, c2]])
 	# гребень
-	for i in 18:
-		var x: float = lerp(14.0, -46.0, i / 17.0)
+	var spine_n := 22 if ig else 18
+	for i in spine_n:
+		var x: float = lerp(26.0 if ig else 14.0, -46.0, float(i) / float(spine_n - 1))
 		var y := -bd.hh(x) * 0.8
-		var hgt: float = 1.6 if x > -12.0 else 2.4 - (x + 12.0) * -0.02
+		var hgt: float = (3.4 if ig else 1.6) if x > -12.0 else 2.4 - (x + 12.0) * -0.02
 		m.tri(Vector2(x + 1.2, y + 0.3), Vector2(x - 0.3, y - hgt), Vector2(x - 1.4, y + 0.3), c3)
 	# пасть и зубы
-	m.ribbon(PackedVector2Array([Vector2(50, 0.6), Vector2(36, 0.8), Vector2(24, 1.8), Vector2(20, 1.0)]), 0.8, 0.6, _dk(c1, 0.6), 0.0)
-	for i in 9:
-		var x := 48.0 - i * 3.0
-		m.tri(Vector2(x, 0.4), Vector2(x - 0.7, 2.0), Vector2(x - 1.4, 0.5), Color(0.98, 0.96, 0.88), 0.0)
-		m.tri(Vector2(x - 1.5, 1.2), Vector2(x - 2.1, -0.4), Vector2(x - 2.7, 1.1), Color(0.98, 0.96, 0.88), 0.0)
-	m.ellipse(Vector2(23, -4.4), 2.6, 1.6, _dk(c1, 0.1), 0.0, 10, 0.0)
-	_eye(m, Vector2(23.5, -4.6), 1.4, Color(0.85, 0.7, 0.2))
-	m.circle(Vector2(49, -1.6), 0.8, _dk(c1, 0.6), 6, 0.0)
-	info.mouth = Vector2(46, 1)
+	if not ig:
+		m.ribbon(PackedVector2Array([Vector2(50, 0.6), Vector2(36, 0.8), Vector2(24, 1.8), Vector2(20, 1.0)]), 0.8, 0.6, _dk(c1, 0.6), 0.0)
+		for i in 9:
+			var x := 48.0 - i * 3.0
+			m.tri(Vector2(x, 0.4), Vector2(x - 0.7, 2.0), Vector2(x - 1.4, 0.5), Color(0.98, 0.96, 0.88), 0.0)
+			m.tri(Vector2(x - 1.5, 1.2), Vector2(x - 2.1, -0.4), Vector2(x - 2.7, 1.1), Color(0.98, 0.96, 0.88), 0.0)
+		m.ellipse(Vector2(23, -4.4), 2.6, 1.6, _dk(c1, 0.1), 0.0, 10, 0.0)
+		_eye(m, Vector2(23.5, -4.6), 1.4, Color(0.85, 0.7, 0.2))
+		m.circle(Vector2(49, -1.6), 0.8, _dk(c1, 0.6), 6, 0.0)
+		info.mouth = Vector2(46, 1)
+	else:
+		m.ribbon(PackedVector2Array([Vector2(38, 1.0), Vector2(28, 1.4)]), 0.8, 0.6, _dk(c1, 0.6), 0.0)
+		_eye(m, Vector2(30.0, -3.2), 1.7, Color(0.85, 0.55, 0.18))
+		info.mouth = Vector2(37, 1)
 	info.anim.amp = 3.5
 	info.anim.head_x = 8.0
 	info.anim.freq = 4.0
@@ -978,22 +1124,32 @@ static func _turtle(m: MB, a: Dictionary, info: Dictionary) -> void:
 	var c1: Color = a.c1
 	var c2: Color = a.c2
 	var c3: Color = a.get("c3", _dk(c1, 0.3))
-	# задний ласт
+	var snap: bool = a.get("snapping", false)
+	# задний ласт и хвост
 	m.poly_flap(PackedVector2Array([Vector2(-20, 4), Vector2(-34, 10), Vector2(-36, 14), Vector2(-24, 10)]), c2, Vector2(-20, 5), 16.0, 0.0, -1.0)
-	m.poly(PackedVector2Array([Vector2(-26, 2), Vector2(-38, 3), Vector2(-26, 5)]), c2, 0.0)
+	if snap:
+		m.ribbon(PackedVector2Array([Vector2(-26, 2), Vector2(-40, 3), Vector2(-54, 2)]), 5.0, 1.4, c2, 1.0)
+	else:
+		m.poly(PackedVector2Array([Vector2(-26, 2), Vector2(-38, 3), Vector2(-26, 5)]), c2, 0.0)
 	# голова и шея
 	m.ribbon(PackedVector2Array([Vector2(22, 0), Vector2(32, 1), Vector2(38, 1)]), 9.0, 8.0, c2, 0.0)
-	m.ellipse(Vector2(41, 0.5), 8.0, 5.5, c2, 0.0, 16, 0.0)
+	m.ellipse(Vector2(41, 0.5), 8.5 if snap else 8.0, 6.2 if snap else 5.5, c2, 0.0, 16, 0.0)
 	for i in 6:
 		m.ellipse(Vector2(38.0 + (i % 3) * 3.0, -1.5 + (i / 3) * 3.0), 1.3, 1.0, _dk(c2, 0.3), 0.0, 6, 0.0)
-	m.ribbon(PackedVector2Array([Vector2(48.5, 1.5), Vector2(44, 3.0)]), 0.7, 0.5, _dk(c2, 0.6), 0.0)
-	_eye(m, Vector2(43, -1.5), 1.6, Color(0.2, 0.15, 0.1))
+	if snap:
+		# Крючковидный клюв и розовая приманка-червячок грифовой черепахи!
+		m.poly(PackedVector2Array([Vector2(47, -1), Vector2(53, 2.5), Vector2(46, 3.5)]), _dk(c2, 0.35), 0.0)
+		m.ribbon(PackedVector2Array([Vector2(46, 3.5), Vector2(52, 4.5), Vector2(55, 2.5)]), 1.2, 0.7, Color(0.95, 0.38, 0.52), 0.0)
+	else:
+		m.ribbon(PackedVector2Array([Vector2(48.5, 1.5), Vector2(44, 3.0)]), 0.7, 0.5, _dk(c2, 0.6), 0.0)
+	_eye(m, Vector2(43, -1.5), 1.6, Color(0.85, 0.65, 0.2) if snap else Color(0.2, 0.15, 0.1))
 	# панцирь
 	var sh := PackedVector2Array()
 	for i in 21:
 		var t := float(i) / 20.0
 		var x: float = lerp(26.0, -28.0, t)
-		sh.append(Vector2(x, -pow(sin(t * PI), 0.75) * 19.0 - 1.0))
+		var ridge := (sin(t * PI * 9.0) * 2.2) if snap else 0.0
+		sh.append(Vector2(x, -pow(sin(t * PI), 0.75) * 19.0 - 1.0 - maxf(0.0, ridge)))
 	for i in 11:
 		var t := float(i) / 10.0
 		sh.append(Vector2(lerp(-28.0, 26.0, t), 5.0 + sin(t * PI) * 2.5))
@@ -1017,7 +1173,7 @@ static func _turtle(m: MB, a: Dictionary, info: Dictionary) -> void:
 	info.anim.flap_amp = 7.0
 	info.anim.flap_freq = 2.5
 
-# ============================================================ КАЛЬМАР / КРАКЕН
+# ============================================================ КАЛЬМАР / КРАКЕН / МАГНАПИННА
 
 static func _squid(m: MB, a: Dictionary, info: Dictionary, rng: RandomNumberGenerator) -> void:
 	var c1: Color = a.c1
@@ -1025,28 +1181,37 @@ static func _squid(m: MB, a: Dictionary, info: Dictionary, rng: RandomNumberGene
 	var c3: Color = a.get("c3", _dk(c1, 0.3))
 	var giant: bool = a.get("giant", false)
 	var kraken: bool = a.get("kraken", false)
+	var magna: bool = a.get("magnapinna", false)
 	# щупальца
-	var arm_len := 42.0 if giant else 34.0
+	var arm_len := 76.0 if magna else (42.0 if giant else 34.0)
 	for i in 8:
 		var y0 := -5.0 + i * 1.4
 		var pts := PackedVector2Array()
-		var spread := (i - 3.5) * 1.6
+		var spread := (i - 3.5) * (2.6 if magna else 1.6)
 		for k in 12:
 			var t := float(k) / 11.0
-			pts.append(Vector2(-6.0 - t * arm_len, y0 + spread * t * 2.0 + sin(t * 3.0 + i) * 2.0 * t))
-		m.ribbon(pts, 3.2, 0.5, c2.lerp(c1, 0.3), 1.0, _al(c2, 0.8))
-	for s in [-1.0, 1.0]:
-		var pts := PackedVector2Array()
-		var tl := arm_len * (1.6 if giant else 1.35)
-		for k in 16:
-			var t := float(k) / 15.0
-			pts.append(Vector2(-6.0 - t * tl, s * (2.0 + t * 6.0) + sin(t * 5.0) * 2.0 * t))
-		m.ribbon(pts, 1.6, 1.0, c2.lerp(c1, 0.2), 1.0)
-		var end := pts[pts.size() - 1]
-		m.ellipse(end + Vector2(-2, 0), 4.0, 2.0, c2.lerp(c1, 0.4), 0.0, 10)
-		if kraken:
-			for k in 4:
-				m.circle(pts[4 + k * 3], 1.0, Color(1.0, 0.4, 0.5), 6)
+			if magna:
+				# Локтевой изгиб призрачных длинных нитей Магнапинны!
+				var elbow := Vector2(-6.0 - minf(t * 2.5, 0.45) * 28.0, y0 + spread * (4.5 if t > 0.25 else t * 18.0))
+				if t > 0.25:
+					elbow.x -= (t - 0.25) * arm_len
+				pts.append(elbow + Vector2(0.0, sin(t * 5.0 + i) * 1.8))
+			else:
+				pts.append(Vector2(-6.0 - t * arm_len, y0 + spread * t * 2.0 + sin(t * 3.0 + i) * 2.0 * t))
+		m.ribbon(pts, 1.4 if magna else 3.2, 0.35 if magna else 0.5, c2.lerp(c1, 0.3), 1.0, _al(c2, 0.8))
+	if not magna:
+		for s in [-1.0, 1.0]:
+			var pts := PackedVector2Array()
+			var tl := arm_len * (1.6 if giant else 1.35)
+			for k in 16:
+				var t := float(k) / 15.0
+				pts.append(Vector2(-6.0 - t * tl, s * (2.0 + t * 6.0) + sin(t * 5.0) * 2.0 * t))
+			m.ribbon(pts, 1.6, 1.0, c2.lerp(c1, 0.2), 1.0)
+			var end := pts[pts.size() - 1]
+			m.ellipse(end + Vector2(-2, 0), 4.0, 2.0, c2.lerp(c1, 0.4), 0.0, 10)
+			if kraken:
+				for k in 4:
+					m.circle(pts[4 + k * 3], 1.0, Color(1.0, 0.4, 0.5), 6)
 	# мантия
 	var bd := Body.new()
 	bd.xn = 50.0
@@ -1054,9 +1219,14 @@ static func _squid(m: MB, a: Dictionary, info: Dictionary, rng: RandomNumberGene
 	bd.custom = func(u: float) -> float:
 		return 10.0 * pow(sin(min(u * 1.15, 1.0) * PI * 0.5), 1.3) * (1.0 - smoothstep(0.85, 1.0, u) * 0.3)
 	# плавники
-	var fc := _al(_dk(c1, 0.08), 0.92)
-	m.poly(PackedVector2Array([Vector2(50, 0), Vector2(36, -16), Vector2(26, -6)]), fc, 0.0)
-	m.poly(PackedVector2Array([Vector2(50, 0), Vector2(36, 16), Vector2(26, 6)]), fc, 0.0)
+	var fc := _al(_dk(c1, 0.08), 0.88 if magna else 0.92)
+	if magna:
+		m.ellipse(Vector2(34, -14), 16.0, 10.0, fc, -0.25, 14, 0.0)
+		m.ellipse(Vector2(34, 14), 16.0, 10.0, fc, 0.25, 14, 0.0)
+		info.glow.append(Vector2(28, 0))
+	else:
+		m.poly(PackedVector2Array([Vector2(50, 0), Vector2(36, -16), Vector2(26, -6)]), fc, 0.0)
+		m.poly(PackedVector2Array([Vector2(50, 0), Vector2(36, 16), Vector2(26, 6)]), fc, 0.0)
 	var cv := bd.curves(22)
 	m.bands(cv[0], cv[1], [[0.0, _dk(c1, 0.1)], [0.5, c1], [1.0, c1.lerp(c2, 0.5)]], 0.0)
 	for i in 30:
@@ -1227,6 +1397,24 @@ static func _jelly(m: MB, a: Dictionary, info: Dictionary, rng: RandomNumberGene
 static func _shrimp(m: MB, a: Dictionary, info: Dictionary) -> void:
 	var c1: Color = a.c1
 	var amph: bool = a.get("amphipod", false)
+	var mantis: bool = a.get("mantis", false)
+	var isopod: bool = a.get("isopod", false)
+	if isopod:
+		# Гигантский глубоководный изопод — 7 броневых пластин
+		for i in 7:
+			var px: float = 34.0 - float(i) * 11.0
+			m.ribbon(PackedVector2Array([Vector2(px, 6), Vector2(px - 2, 16), Vector2(px - 5, 22)]), 2.0, 0.9, _dk(c1, 0.16), 0.0)
+			var w: float = 13.0 - absf(float(i) - 3.0) * 1.3
+			m.ellipse(Vector2(px, 0.0), 8.5, w, _lt(c1, 0.07 if i % 2 == 0 else -0.05), 0.0, 14, 0.2)
+		m.ellipse(Vector2(-42, 2), 12.0, 9.0, _dk(c1, 0.08), 0.0, 14, 0.2)
+		m.ellipse(Vector2(42, 1), 9.0, 9.5, c1, 0.0, 14, 0.0)
+		m.ribbon(PackedVector2Array([Vector2(48, 0), Vector2(68, -10), Vector2(82, -8)]), 1.2, 0.4, _dk(c1, 0.15), 0.0)
+		_eye(m, Vector2(45, -3), 3.0, Color(0.1, 0.08, 0.12))
+		info.mouth = Vector2(49, 4)
+		info.anim.amp = 0.8
+		info.anim.flap_amp = 2.0
+		info.anim.flap_freq = 9.0
+		return
 	# усики
 	m.ribbon(PackedVector2Array([Vector2(46, -4), Vector2(70, -16), Vector2(92, -12)]), 0.9, 0.4, _al(c1, 0.8), 0.0)
 	m.ribbon(PackedVector2Array([Vector2(46, -2), Vector2(66, -6), Vector2(84, 2)]), 0.8, 0.4, _al(c1, 0.8), 0.0)
@@ -1235,22 +1423,31 @@ static func _shrimp(m: MB, a: Dictionary, info: Dictionary) -> void:
 		var x := 30.0 - i * 9.0
 		var p := Vector2(x, 6.0 + i * 0.8)
 		m.ribbon(PackedVector2Array([p, p + Vector2(-2, 7), p + Vector2(-4, 11)]), 1.4, 0.6, _al(_dk(c1, 0.1), 0.9), 0.0, Color(0, 0, 0, 0), p, 11.0, 1.0 if i % 2 == 0 else -1.0)
-	# сегменты брюшка (дугой вниз)
+	if mantis:
+		# Радужные ударные клешни-дубинки рака-богомола!
+		m.ribbon(PackedVector2Array([Vector2(36, 4), Vector2(50, 14), Vector2(44, 20)]), 4.2, 5.2, Color(0.98, 0.35, 0.12), 0.0)
+		m.ellipse(Vector2(45, 19), 5.5, 4.0, Color(0.18, 0.86, 0.96), 0.2, 10, 0.0)
+	# сегменты брюшка
 	var segs := 6
 	for i in segs:
 		var t := float(i) / segs
-		var ang := t * 1.2 if not amph else t * 2.2
-		var ctr := Vector2(10.0 - sin(ang) * 40.0, -cos(ang) * 0.0 + (1.0 - cos(ang)) * 22.0)
-		var r := 11.0 - t * 5.0
-		m.ellipse(ctr, r * 0.85, r, _lt(c1, 0.08 * (i % 2)), ang, 12)
-	var tail_c := Vector2(10.0 - sin(1.2 if not amph else 2.2) * 40.0, (1.0 - cos(1.2 if not amph else 2.2)) * 22.0)
+		var ang := (t * 0.45) if mantis else (t * 1.2 if not amph else t * 2.2)
+		var ctr := Vector2(10.0 - sin(ang) * (70.0 if mantis else 40.0), (1.0 - cos(ang)) * (14.0 if mantis else 22.0))
+		var r := 11.0 - t * 4.5
+		var seg_c: Color = Color.from_hsv(fposmod(0.38 + float(i) * 0.08, 1.0), 0.78, 0.82) if mantis else _lt(c1, 0.08 * (i % 2))
+		m.ellipse(ctr, r * 0.9, r, seg_c, ang, 12)
+	var tail_c := Vector2(10.0 - sin(0.45 if mantis else (1.2 if not amph else 2.2)) * (70.0 if mantis else 40.0), (1.0 - cos(0.45 if mantis else (1.2 if not amph else 2.2))) * (14.0 if mantis else 22.0))
 	if not amph:
-		m.poly(PackedVector2Array([tail_c + Vector2(2, -2), tail_c + Vector2(-14, 8), tail_c + Vector2(-8, 14), tail_c + Vector2(4, 3)]), _al(c1, 0.85))
+		m.poly(PackedVector2Array([tail_c + Vector2(2, -2), tail_c + Vector2(-14, 8), tail_c + Vector2(-8, 14), tail_c + Vector2(4, 3)]), Color(0.16, 0.45, 0.95) if mantis else _al(c1, 0.85))
 	# головогрудь
 	m.ellipse(Vector2(28, 0), 22.0, 11.0, c1, -0.05, 18)
 	m.ellipse(Vector2(28, -3), 18.0, 5.0, _lt(c1, 0.2), -0.05, 14)
 	m.poly(PackedVector2Array([Vector2(44, -6), Vector2(62, -9), Vector2(46, -2)]), _dk(c1, 0.05), 0.0)
-	_eye(m, Vector2(46, -5), 3.5, Color(0.05, 0.05, 0.05))
+	if mantis:
+		m.ribbon(PackedVector2Array([Vector2(44, -6), Vector2(50, -14)]), 1.6, 1.4, Color(0.95, 0.45, 0.2), 0.0)
+		_eye(m, Vector2(51, -15), 4.0, Color(0.25, 0.98, 0.85))
+	else:
+		_eye(m, Vector2(46, -5), 3.5, Color(0.05, 0.05, 0.05))
 	info.mouth = Vector2(48, 2)
 	info.anim.amp = 1.5
 	info.anim.head_x = 10.0
@@ -1262,51 +1459,77 @@ static func _shrimp(m: MB, a: Dictionary, info: Dictionary) -> void:
 
 static func _crab(m: MB, a: Dictionary, info: Dictionary) -> void:
 	var c1: Color = a.c1
+	var yeti: bool = a.get("yeti", false)
 	for s in [-1.0, 1.0]:
 		for i in 3:
 			var p := Vector2(s * (12.0 + i * 4.0), -8.0)
 			m.ribbon(PackedVector2Array([p, p + Vector2(s * 12.0, -4.0 + i * 2.0), p + Vector2(s * 18.0, 8.0)]), 3.0, 1.6, _dk(c1, 0.1), 0.0, Color(0, 0, 0, 0), p, 18.0, s * (1.0 if i % 2 == 0 else -1.0))
-		var cp := Vector2(s * 20.0, -16.0)
-		m.ribbon(PackedVector2Array([Vector2(s * 12.0, -12.0), cp, cp + Vector2(s * 8.0, -8.0)]), 4.0, 3.0, c1, 0.0)
+		var cp := Vector2(s * (26.0 if yeti else 20.0), -16.0)
+		m.ribbon(PackedVector2Array([Vector2(s * 12.0, -12.0), cp, cp + Vector2(s * (14.0 if yeti else 8.0), -8.0)]), 6.5 if yeti else 4.0, 4.5 if yeti else 3.0, _lt(c1, 0.15) if yeti else c1, 0.0)
+		if yeti:
+			for fi in 4:
+				m.circle(cp + Vector2(s * float(fi) * 4.0, -4.0 - float(fi) * 2.0), 4.2, Color(0.96, 0.94, 0.86, 0.82), 8, 0.0)
 		m.ellipse(cp + Vector2(s * 12.0, -12.0), 8.0, 5.5, c1, s * 0.6, 14, 0.0)
 		m.poly(PackedVector2Array([cp + Vector2(s * 16.0, -14.0), cp + Vector2(s * 24.0, -20.0), cp + Vector2(s * 18.0, -10.0)]), _dk(c1, 0.15), 0.0)
 	m.ellipse(Vector2(0, -12), 20.0, 11.0, c1, 0.0, 20, 0.0)
 	m.ellipse(Vector2(0, -15), 15.0, 5.0, _lt(c1, 0.2), 0.0, 16, 0.0)
 	for s in [-1.0, 1.0]:
 		m.ribbon(PackedVector2Array([Vector2(s * 4.0, -20.0), Vector2(s * 5.0, -27.0)]), 1.6, 1.4, c1, 0.0)
-		m.circle(Vector2(s * 5.0, -28.0), 2.2, Color(0.05, 0.05, 0.05), 8, 0.0)
+		m.circle(Vector2(s * 5.0, -28.0), 2.2, Color(0.75, 0.72, 0.65) if yeti else Color(0.05, 0.05, 0.05), 8, 0.0)
 		m.circle(Vector2(s * 5.5, -28.8), 0.7, Color(1, 1, 1), 6, 0.0)
 	info.mouth = Vector2(0, -12)
 	info.anim.amp = 0.0
 	info.anim.flap_amp = 3.0
 	info.anim.flap_freq = 10.0
 
-# ============================================================ МАНТА
+# ============================================================ МАНТА / ОРЛЯК / СКАТ-ХВОСТОКОЛ
 
 static func _ray(m: MB, a: Dictionary, info: Dictionary) -> void:
 	var c1: Color = a.c1
 	var c2: Color = a.c2
-	m.ribbon(PackedVector2Array([Vector2(-26, 0), Vector2(-50, 0), Vector2(-70, 1)]), 2.0, 0.4, c1, 1.0)
-	var pts := PackedVector2Array([Vector2(40, -6), Vector2(30, -12), Vector2(14, -30), Vector2(-4, -50), Vector2(-10, -48),
-		Vector2(-16, -26), Vector2(-28, -6), Vector2(-30, 0), Vector2(-28, 6), Vector2(-16, 26), Vector2(-10, 48), Vector2(-4, 50),
-		Vector2(14, 30), Vector2(30, 12), Vector2(40, 6)])
-	var tri := Geometry2D.triangulate_polygon(pts)
-	var b := m.v.size()
-	for p in pts:
-		m.v.append(p)
-		m.c.append(c1.lerp(c2, 0.15 * abs(p.y) / 50.0))
-		m.uv.append(Vector2(abs(p.y) / 50.0, 0.0))
-	for t in tri:
-		m.idx.append(b + t)
-	for s in [-1.0, 1.0]:
-		m.poly_flap(PackedVector2Array([Vector2(26, s * 10), Vector2(10, s * 24), Vector2(4, s * 22), Vector2(18, s * 8)]), _al(c2, 0.8), Vector2(20, 0), 50.0, 0.0, 1.0)
-		m.poly(PackedVector2Array([Vector2(40, s * 5), Vector2(52, s * 10), Vector2(50, s * 13), Vector2(38, s * 9)]), _dk(c1, 0.1), 0.0)
-		m.circle(Vector2(36, s * 9), 1.6, Color(0.05, 0.05, 0.05), 8, 0.0)
-	m.ellipse(Vector2(8, 0), 14.0, 6.0, _lt(c1, 0.08), 0.0, 14, 0.0)
+	var round_disc: bool = a.get("round_disc", false)
+	var spotted: bool = a.get("spotted", false)
+	var sting_tail: bool = a.get("sting_tail", false)
+	var tail_end: float = -82.0 if sting_tail else -70.0
+	m.ribbon(PackedVector2Array([Vector2(-26, 0), Vector2(-52, 0), Vector2(tail_end, 1)]), 2.4, 0.4, c1, 1.0)
+	if sting_tail:
+		m.tri(Vector2(-44, 0), Vector2(-56, -4.5), Vector2(-48, 0.5), Color(0.94, 0.90, 0.75), 1.0)
+	if round_disc:
+		m.ellipse(Vector2(4, 0), 34.0, 32.0, c1, 0.0, 26, 0.0)
+		m.ellipse(Vector2(6, 0), 26.0, 22.0, _lt(c1, 0.1), 0.0, 20, 0.0)
+		for i in 18:
+			var ang := float(i) * 2.39996
+			var rad := 6.0 + float(i % 6) * 3.8
+			m.circle(Vector2(4.0 + cos(ang) * rad, sin(ang) * rad), 2.0, _dk(c1, 0.28), 7, 0.0)
+		_eye(m, Vector2(20, -7), 2.2, Color(0.85, 0.72, 0.25))
+		_eye(m, Vector2(20, 7), 2.2, Color(0.85, 0.72, 0.25))
+	else:
+		var pts := PackedVector2Array([Vector2(44, -4), Vector2(32, -9), Vector2(14, -26), Vector2(-6, -46), Vector2(-12, -44),
+			Vector2(-14, -22), Vector2(-24, -7), Vector2(-28, 0), Vector2(-24, 7), Vector2(-14, 22), Vector2(-12, 44), Vector2(-6, 46),
+			Vector2(14, 26), Vector2(32, 9), Vector2(44, 4)])
+		var tri := Geometry2D.triangulate_polygon(pts)
+		var b := m.v.size()
+		for p in pts:
+			m.v.append(p)
+			m.c.append(c1.lerp(c2, 0.18 * abs(p.y) / 46.0))
+			m.uv.append(Vector2(abs(p.y) / 46.0, 0.0))
+		for t in tri:
+			m.idx.append(b + t)
+		for s in [-1.0, 1.0]:
+			m.poly_flap(PackedVector2Array([Vector2(26, s * 9), Vector2(10, s * 22), Vector2(4, s * 20), Vector2(18, s * 7)]), _al(c2, 0.72), Vector2(20, 0), 46.0, 0.0, 1.0)
+			if not sting_tail:
+				m.poly(PackedVector2Array([Vector2(42, s * 4), Vector2(54, s * 9), Vector2(52, s * 12), Vector2(40, s * 8)]), _dk(c1, 0.1), 0.0)
+			m.circle(Vector2(36, s * 7), 1.5, Color(0.05, 0.05, 0.05), 8, 0.0)
+		if spotted:
+			for si in 14:
+				var sx := -14.0 + float(si % 5) * 8.0
+				var sy := (-18.0 + float(si / 5) * 18.0) * (1.0 - absf(sx - 4.0) / 40.0)
+				m.circle(Vector2(sx, sy), 1.35, Color(0.84, 0.90, 0.98, 0.62), 7, 0.0)
+		m.ellipse(Vector2(10, 0), 14.0, 5.5, _lt(c1, 0.10), 0.0, 14, 0.0)
 	info.mouth = Vector2(44, 0)
 	info.anim.amp = 0.0
-	info.anim.flap_amp = 9.0
-	info.anim.flap_freq = 1.8
+	info.anim.flap_amp = 9.0 if not round_disc else 4.5
+	info.anim.flap_freq = 1.8 if not round_disc else 3.2
 
 # ============================================================ ЛЯГУШКА
 
@@ -1415,3 +1638,157 @@ static func _seahorse(m: MB, a: Dictionary, info: Dictionary) -> void:
 	info.anim.amp = 0.0
 	info.anim.flap_amp = 1.5
 	info.anim.flap_freq = 14.0
+
+# ============================================================ АКСОЛОТЛЬ
+
+static func _axolotl(m: MB, a: Dictionary, info: Dictionary) -> void:
+	var c1: Color = a.c1
+	var c2: Color = a.c2
+	var gill_c: Color = a.get("gill", Color(0.95, 0.28, 0.44))
+	# Полупрозрачная плавниковая кайма хвоста
+	var fin := PackedVector2Array()
+	for i in 16:
+		var x: float = lerpf(16.0, -50.0, float(i) / 15.0)
+		fin.append(Vector2(x, -9.5 * sin(PI * float(i) / 15.0) - 2.0))
+	for i in range(15, -1, -1):
+		var x: float = lerpf(8.0, -50.0, float(i) / 15.0)
+		fin.append(Vector2(x, 7.5 * sin(PI * float(i) / 15.0) + 1.0))
+	m.poly(fin, _al(_lt(c1, 0.25), 0.65), 1.0)
+	# Лапки
+	for p in [[Vector2(16, 6), 1.0], [Vector2(-6, 6), -1.0]]:
+		var pv: Vector2 = p[0]
+		m.ribbon(PackedVector2Array([pv, pv + Vector2(-4, 7), pv + Vector2(-8, 10)]), 3.0, 1.8, c1, 0.0, Color(0, 0, 0, 0), pv, 12.0, p[1])
+	# Тело и хвост
+	var tp := PackedVector2Array()
+	for i in 18:
+		tp.append(Vector2(lerpf(36.0, -48.0, float(i) / 17.0), 0.0))
+	m.ribbon(tp, 14.0, 2.2, c1, 1.0, c2)
+	# Голова
+	m.ellipse(Vector2(37, 0), 12.0, 9.5, c1, 0.0, 18, 0.0)
+	m.ellipse(Vector2(38, 3), 9.0, 5.0, c2, 0.0, 14, 0.0)
+	# 6 перистых наружных жабр!
+	for gi in 3:
+		var ang_up: float = -1.65 - float(gi) * 0.45
+		var base := Vector2(28.0 - float(gi) * 2.0, -5.0 + float(gi) * 2.5)
+		var tip := base + Vector2(cos(ang_up) * 14.0, sin(ang_up) * 14.0)
+		m.ribbon(PackedVector2Array([base, tip]), 2.6, 0.9, gill_c, 0.0)
+		for f in 3:
+			var fp := base.lerp(tip, 0.35 + float(f) * 0.25)
+			m.circle(fp + Vector2(-2, -1), 1.6, _lt(gill_c, 0.2), 6, 0.0)
+	_eye(m, Vector2(43, -2.5), 2.3, Color(0.12, 0.08, 0.1))
+	m.ribbon(PackedVector2Array([Vector2(49, 1.5), Vector2(44, 3.0), Vector2(39, 2.5)]), 0.8, 0.6, _dk(c1, 0.45), 0.0)
+	info.mouth = Vector2(48, 1.5)
+	info.anim.amp = 3.2
+	info.anim.head_x = 18.0
+	info.anim.freq = 6.5
+
+# ============================================================ НАУТИЛУС
+
+static func _nautilus(m: MB, a: Dictionary, info: Dictionary) -> void:
+	var c1: Color = a.c1
+	var c2: Color = a.c2
+	# Десятки тонких щупалец спереди
+	for i in 12:
+		var y0: float = -4.0 + float(i) * 1.3
+		var pts := PackedVector2Array([
+			Vector2(18, y0), Vector2(32, y0 + (float(i) - 5.5) * 1.1),
+			Vector2(46, y0 + (float(i) - 5.5) * 2.0)])
+		m.ribbon(pts, 1.8, 0.4, Color(0.95, 0.88, 0.78), 1.0)
+	# Мягкое тело и капюшон
+	m.ellipse(Vector2(14, 4), 12.0, 10.0, Color(0.92, 0.84, 0.74), 0.1, 14, 0.0)
+	m.poly(PackedVector2Array([Vector2(8, -14), Vector2(30, -10), Vector2(26, -1), Vector2(6, -3)]), c2, 0.0)
+	_eye(m, Vector2(20, 2), 3.4, Color(0.12, 0.10, 0.08))
+	# Спиральная камерная раковина
+	m.ellipse(Vector2(-8, -4), 26.0, 23.0, c1, 0.0, 26, 0.0)
+	for si in 10:
+		var ang: float = -0.3 + float(si) * 0.56
+		var p0 := Vector2(-8, -4)
+		var p1 := p0 + Vector2(cos(ang) * 25.0, sin(ang) * 22.0)
+		m.ribbon(PackedVector2Array([p0, p0.lerp(p1, 0.55) + Vector2(0, -3), p1]), 2.6, 3.6, _al(c2, 0.82), 0.0)
+	m.circle(Vector2(-8, -4), 6.5, _dk(c2, 0.25), 14, 0.0)
+	info.mouth = Vector2(44, 3)
+	info.anim.amp = 1.6
+	info.anim.head_x = 18.0
+	info.anim.tail_x = 50.0
+	info.anim.freq = 4.5
+
+# ============================================================ ПОРТУГАЛЬСКИЙ КОРАБЛИК (вертикальный)
+
+static func _man_o_war(m: MB, a: Dictionary, info: Dictionary, rng: RandomNumberGenerator) -> void:
+	var c1: Color = a.c1
+	var c2: Color = a.c2
+	# Длинные жгучие щупальца сифонофоры
+	for i in 14:
+		var x0: float = lerpf(-22.0, 22.0, float(i) / 13.0)
+		var pts := PackedVector2Array()
+		var L: float = rng.randf_range(52.0, 92.0)
+		for k in 12:
+			var t := float(k) / 11.0
+			pts.append(Vector2(x0 + sin(t * 7.0 + float(i)) * 4.5, -2.0 + t * L))
+		m.ribbon(pts, 1.3, 0.4, _al(c2, 0.78))
+	# Воздушный поплавок-парус (пневматофор)
+	var float_pts := PackedVector2Array([
+		Vector2(-28, -4), Vector2(-22, -22), Vector2(-6, -30), Vector2(12, -28),
+		Vector2(26, -16), Vector2(28, -4), Vector2(14, 2), Vector2(-14, 2)])
+	m.poly(float_pts, c1)
+	m.poly(PackedVector2Array([Vector2(-18, -20), Vector2(-4, -34), Vector2(10, -30), Vector2(20, -18)]), Color(0.95, 0.35, 0.65, 0.65))
+	info.glow.append(Vector2(0, -14))
+	info.mouth = Vector2(0, 6)
+	info.anim.mode = 1
+	info.anim.freq = 1.8
+	info.anim.amp = 5.0
+
+# ============================================================ КАМБАЛА (ДОННАЯ ПЛОСКАЯ РЫБА)
+
+static func _flatfish(m: MB, a: Dictionary, info: Dictionary, rng: RandomNumberGenerator) -> void:
+	var c1: Color = a.c1
+	var c2: Color = a.c2
+	var pc: Color = a.get("pc", _dk(c1, 0.35))
+	# Плавниковая оторочка по всему краю
+	m.ellipse(Vector2(-2, 0), 42.0, 25.0, _al(c2, 0.85), 0.0, 26, 1.0)
+	m.ellipse(Vector2(0, 0), 36.0, 19.0, c1, 0.0, 24, 1.0)
+	m.poly(PackedVector2Array([Vector2(-35, -5), Vector2(-50, -12), Vector2(-48, 0), Vector2(-50, 12), Vector2(-35, 5)]), _dk(c1, 0.1), 1.0)
+	# Камуфляжные пятна песка и гальки
+	for i in 28:
+		var sx := rng.randf_range(-28.0, 28.0)
+		var sy := rng.randf_range(-14.0, 14.0)
+		m.ellipse(Vector2(sx, sy), rng.randf_range(1.5, 3.6), rng.randf_range(1.0, 2.5), _al(pc if i % 2 == 0 else _lt(c2, 0.25), 0.68), rng.randf() * 3.0, 7)
+	# Оба глаза на верхней стороне (анатомическая фишка камбалы!)
+	_eye(m, Vector2(24, -6), 3.0, Color(0.88, 0.78, 0.35))
+	_eye(m, Vector2(27, -1), 2.8, Color(0.88, 0.78, 0.35))
+	info.mouth = Vector2(38, 2)
+	info.anim.amp = 2.8
+	info.anim.head_x = 18.0
+	info.anim.freq = 6.5
+
+# ============================================================ БЕГЕМОТ
+
+static func _hippo(m: MB, a: Dictionary, info: Dictionary) -> void:
+	var c1: Color = a.c1
+	var c2: Color = a.c2
+	# Дальние ноги
+	for px in [-24.0, 14.0]:
+		m.ribbon(PackedVector2Array([Vector2(px, 10), Vector2(px - 2, 22)]), 11.0, 9.0, _dk(c1, 0.22), 0.0, Color(0, 0, 0, 0), Vector2(px, 10), 16.0, 1.0)
+	# Массивное бочкообразное тело
+	m.ellipse(Vector2(-6, 0), 36.0, 19.0, c1, 0.0, 24, 0.0)
+	m.ellipse(Vector2(-6, 7), 30.0, 10.0, c2, 0.0, 20, 0.0)
+	m.ribbon(PackedVector2Array([Vector2(-40, 2), Vector2(-47, 8)]), 3.0, 1.5, _dk(c1, 0.15), 1.0)
+	# Огромная голова и квадратная морда
+	m.ellipse(Vector2(30, -2), 16.0, 13.0, c1, 0.05, 18, 0.0)
+	m.ellipse(Vector2(44, 1), 11.0, 10.0, c1.lerp(c2, 0.35), 0.0, 16, 0.0)
+	# Мощные нижние клыки и пасть
+	m.ribbon(PackedVector2Array([Vector2(54, 4), Vector2(36, 6), Vector2(28, 3)]), 1.6, 1.2, Color(0.45, 0.15, 0.20), 0.0)
+	m.tri(Vector2(46, 5), Vector2(48, -2), Vector2(50, 5), Color(0.96, 0.94, 0.86), 0.0)
+	m.tri(Vector2(40, 5), Vector2(41.5, 0), Vector2(43, 5), Color(0.96, 0.94, 0.86), 0.0)
+	# Маленькие ушки, высоко посаженные глаза и ноздри (как у настоящего гиппопотама!)
+	m.circle(Vector2(22, -14), 3.0, _dk(c1, 0.1), 8, 0.0)
+	_eye(m, Vector2(32, -11), 2.2, Color(0.18, 0.12, 0.10))
+	m.circle(Vector2(51, -5), 1.6, _dk(c1, 0.55), 8, 0.0)
+	# Ближние ноги
+	for px in [-16.0, 20.0]:
+		m.ribbon(PackedVector2Array([Vector2(px, 10), Vector2(px - 2, 22)]), 11.0, 9.0, c1, 0.0, Color(0, 0, 0, 0), Vector2(px, 10), 16.0, -1.0)
+	info.mouth = Vector2(52, 3)
+	info.anim.amp = 0.0
+	info.anim.flap_amp = 4.0
+	info.anim.flap_freq = 3.2
+

@@ -1,9 +1,11 @@
 class_name Ecosystem
 extends Node2D
-## Умная реалистичная экосистема: плотные косяки и оборонительные шары (bait-ball), засады,
-## стайная охота с упреждением и флангами, запах крови, всплытие китов за воздухом и обход судов/сетей.
+## Умная реалистичная морская экосистема v2.0:
+## плотные косяки и оборонительные вихри (bait-ball), ночная вертикальная миграция (DVM),
+## станции очистки губанов-чистильщиков, симбиоз рыб-прилипал, парение летучих рыб над волнами,
+## донный камуфляж засадчиков, падальщики у тонущих туш, запах крови, песни китов и обход судов/сетей.
 
-enum {WANDER, AMBUSH, CHASE, FLEE, SURFACE, STUN}
+enum {WANDER, AMBUSH, CHASE, FLEE, SURFACE, STUN, GLIDE, SCAVENGE}
 
 class Agent:
 	var uid: int
@@ -33,14 +35,21 @@ class Agent:
 	var lure_timer: float = 0.0
 	var lure_target: Vector2 = Vector2.ZERO
 	var bleed_timer: float = 0.0
+	var venom_timer: float = 0.0
 	var flash_timer: float = 0.0
 	var spout_cd: float = 0.0
+	var glide_timer: float = 0.0
+	var glide_cd: float = 0.0
+	var voice_cd: float = 4.0
+	var silt_cd: float = 0.0
+	var clean_cd: float = 0.0
+	var camo_alpha: float = 1.0
 	var mouth_local: Vector2 = Vector2(48, 0)
 	var glow_local: Array = []
 
 const CELL := 340.0
-const TARGET_COUNT := 135
-const MAX_COUNT := 185
+const TARGET_COUNT := 148
+const MAX_COUNT := 200
 
 var agents: Array[Agent] = []
 var blood_scents: Array = [] # [{pos: Vector2, r: float, life: float}]
@@ -50,6 +59,7 @@ var _next_school := 1
 var _rng := RandomNumberGenerator.new()
 var _spawn_timer := 0.0
 var _time_s := 0.0
+var _global_voice_cd := 2.0
 var _biome_table := {}
 
 var vfx: VFX
@@ -78,18 +88,20 @@ func clear_all() -> void:
 	_grid.clear()
 
 func add_blood_scent(pos: Vector2, radius: float = 1350.0, duration: float = 14.0) -> void:
-	if blood_scents.size() >= 24:
+	if blood_scents.size() >= 28:
 		blood_scents.pop_front()
 	blood_scents.append({"pos": pos, "r": radius, "life": duration})
 
 func populate_around(center: Vector2, view_half: Vector2, player_size: float) -> void:
 	var tries := 0
-	while agents.size() < 95 and tries < 180:
+	while agents.size() < 105 and tries < 195:
 		tries += 1
 		_try_spawn(center, view_half, player_size, true)
 
-func tick(dt: float, focus_pos: Vector2, view_half: Vector2, player: Node) -> void:
+func tick(dt: float, focus_pos: Vector2, view_half: Vector2, player: Node, env: EnvironmentSim = null) -> void:
 	_time_s += dt
+	_global_voice_cd = maxf(0.0, _global_voice_cd - dt)
+	var is_night: bool = env != null and env.is_night()
 	var cull_rx: float = maxf(view_half.x * 2.45, 2400.0)
 	var cull_ry: float = maxf(view_half.y * 2.45, 1600.0)
 
@@ -101,7 +113,7 @@ func tick(dt: float, focus_pos: Vector2, view_half: Vector2, player: Node) -> vo
 			blood_scents.remove_at(bi)
 		bi -= 1
 
-	# 1. Удаление далёких/мёртвых NPC и перестроение сетки
+	# 1. Удаление далёких/мёртвых NPC и перестроение пространственной сетки
 	_grid.clear()
 	var i := agents.size() - 1
 	while i >= 0:
@@ -120,7 +132,7 @@ func tick(dt: float, focus_pos: Vector2, view_half: Vector2, player: Node) -> vo
 	# 2. Доспавн косяков и хищников вокруг экрана
 	_spawn_timer -= dt
 	if _spawn_timer <= 0.0 and agents.size() < TARGET_COUNT:
-		_spawn_timer = 0.12
+		_spawn_timer = 0.11
 		var p_sz: float = player.current_size() if player != null else 18.0
 		for _k in 4:
 			if agents.size() >= TARGET_COUNT:
@@ -135,9 +147,10 @@ func tick(dt: float, focus_pos: Vector2, view_half: Vector2, player: Node) -> vo
 	var p_hidden: bool = player.is_stealthed() if has_player else false
 	var p_inflated: bool = player.is_inflated() if has_player else false
 	var p_bleeding: bool = has_player and float(player.bleed_timer) > 0.0
+	var p_speed_ratio: float = (p_vel.length() / maxf(1.0, float(player.sp.speed))) if has_player and not player.sp.is_empty() else 0.0
 	var dangers: Array = maritime.danger_zones if maritime != null else []
 
-	# 4. Умный ИИ каждого существа
+	# 4. Умный биологический ИИ каждого существа
 	for a in agents:
 		if a.hp <= 0.0:
 			continue
@@ -149,30 +162,83 @@ func tick(dt: float, focus_pos: Vector2, view_half: Vector2, player: Node) -> vo
 		a.blind_timer = maxf(0.0, a.blind_timer - dt)
 		a.lure_timer = maxf(0.0, a.lure_timer - dt)
 		a.spout_cd = maxf(0.0, a.spout_cd - dt)
+		a.glide_cd = maxf(0.0, a.glide_cd - dt)
+		a.voice_cd = maxf(0.0, a.voice_cd - dt)
+		a.silt_cd = maxf(0.0, a.silt_cd - dt)
+		a.clean_cd = maxf(0.0, a.clean_cd - dt)
 
+		# Кровотечение и яд у NPC
 		if a.bleed_timer > 0.0:
 			a.bleed_timer = maxf(0.0, a.bleed_timer - dt)
 			a.hp -= maxf(1.5, a.max_hp * 0.025) * dt
-			if vfx != null and _rng.randf() < dt * 4.5 and a.pos.distance_squared_to(focus_pos) < cull_rx * cull_rx * 0.35:
+			if vfx != null and _rng.randf() < dt * 4.0 and a.pos.distance_squared_to(focus_pos) < cull_rx * cull_rx * 0.35:
 				vfx.spawn_bite(a.pos, Color(0.72, 0.05, 0.06, 0.72), 0.35)
-			if a.hp <= 0.0:
-				if food != null:
-					food.spawn_meat(a.pos, clampi(int(a.size / 30.0), 1, 6), maxf(8.0, a.size * 0.5), maxf(12.0, a.size * 0.45), clampf(a.size / 42.0, 0.5, 2.5))
-				continue
+		if a.venom_timer > 0.0:
+			a.venom_timer = maxf(0.0, a.venom_timer - dt)
+			a.hp -= maxf(2.0, a.max_hp * 0.035) * dt
+		if a.hp <= 0.0:
+			_on_agent_death(a)
+			continue
 
+		# Визуальная подсветка урона, яда и засадного камуфляжа!
 		if a.flash_timer > 0.0:
 			a.flash_timer = maxf(0.0, a.flash_timer - dt)
-			a.mesh_inst.modulate = Color.WHITE if a.flash_timer <= 0.0 else Color(1.7, 0.55, 0.55)
+			a.mesh_inst.modulate = Color(1.7, 0.55, 0.55)
+		elif a.venom_timer > 0.0:
+			a.mesh_inst.modulate = Color(0.62, 1.25, 0.58)
+		elif bool(a.sp.burrow) and a.state == AMBUSH and a.vel.length() < float(a.sp.speed) * 0.40:
+			a.camo_alpha = lerpf(a.camo_alpha, 0.50, minf(1.0, dt * 3.0))
+			var gc := Biomes.ground_color(a.pos.x).lightened(0.15)
+			a.mesh_inst.modulate = Color(lerpf(1.0, gc.r, 0.45), lerpf(1.0, gc.g, 0.45), lerpf(1.0, gc.b, 0.45), a.camo_alpha)
+		else:
+			a.camo_alpha = lerpf(a.camo_alpha, 1.0, minf(1.0, dt * 5.0))
+			a.mesh_inst.modulate = Color(1.0, 1.0, 1.0, a.camo_alpha)
 
 		var spd: float = float(a.sp.speed)
 		var beh: String = String(a.sp.behavior)
+
+		# --- Живые голоса китов и дельфинов под водой (гидрофон!)
+		if bool(a.sp.whale_voice) and a.voice_cd <= 0.0 and _global_voice_cd <= 0.0:
+			var df := a.pos.distance_to(focus_pos)
+			if df < maxf(view_half.x * 1.9, 2600.0):
+				a.voice_cd = _rng.randf_range(12.0, 24.0)
+				_global_voice_cd = _rng.randf_range(4.5, 9.0)
+				var is_clicker: bool = String(a.sp.id) in ["dolphin", "orca", "beluga", "narwhal"]
+				var dist_k: float = clampf(1.0 - df / 2800.0, 0.12, 1.0)
+				var vol_db: float = lerpf(-22.0, -7.0, dist_k)
+				if is_clicker:
+					Sfx.play("dolphin_clicks", _rng.randf_range(0.88, 1.18), vol_db)
+				else:
+					Sfx.play("whale_song", clampf(1.15 - a.size / 1400.0, 0.52, 1.15), vol_db)
+				if vfx != null and df < view_half.x * 1.35:
+					vfx.spawn_ring(a.pos, a.size * 0.2, a.size * 1.8 + 180.0, Color(0.45, 0.85, 1.0, 0.28), 2.5, 1.5)
 
 		if a.stun_timer > 0.0:
 			a.vel *= (1.0 - minf(dt * 4.5, 0.8))
 			_move_agent(a, dt)
 			continue
 
-		# --- Медузы
+		# --- Парение летучей рыбы над волнами!
+		if a.glide_timer > 0.0:
+			a.glide_timer = maxf(0.0, a.glide_timer - dt)
+			a.state = GLIDE
+			a.vel.y += 95.0 * dt
+			a.vel.x *= (1.0 - minf(dt * 0.15, 0.1))
+			a.pos += a.vel * dt
+			a.pos.x = clampf(a.pos.x, 60.0, Biomes.WORLD_W - 60.0)
+			if a.pos.y >= 6.0:
+				a.glide_timer = 0.0
+				a.glide_cd = 7.0
+				if vfx != null and a.pos.distance_to(focus_pos) < view_half.x * 1.2:
+					vfx.spawn_splash(a.pos.x, 0.42)
+			a.node.position = a.pos
+			a.angle = lerp_angle(a.angle, a.vel.angle(), minf(1.0, dt * 8.0))
+			a.node.rotation = a.angle
+			var gsc: float = a.size / 100.0
+			a.mesh_inst.scale = Vector2(gsc, gsc * (-1.0 if cos(a.angle) < 0.0 else 1.0))
+			continue
+
+		# --- Медузы и сифонофоры (Португальский кораблик)
 		if a.sp.jelly:
 			a.wander_timer -= dt
 			if a.wander_timer <= 0.0:
@@ -180,22 +246,37 @@ func tick(dt: float, focus_pos: Vector2, view_half: Vector2, player: Node) -> vo
 				a.wander_dir = Vector2(_rng.randf_range(-0.6, 0.6), _rng.randf_range(-1.0, -0.2)).normalized()
 			var pulse: float = maxf(0.15, sin(_time_s * 2.2 + a.uid) * 0.5 + 0.5)
 			var target_v: Vector2 = a.wander_dir * spd * (0.4 + 0.9 * pulse) + Vector2(0.0, 12.0)
-			if a.pos.y < 55.0:
+			if String(a.sp.id) == "man_o_war":
+				# Парус кораблика плывёт прямо по ветру у поверхности!
+				var w_dir: float = -1.0 if (env != null and env.wind_strength > 0.35) else 1.0
+				target_v = Vector2(w_dir * (18.0 + (env.wind_strength * 35.0 if env != null else 0.0)), (26.0 - a.pos.y) * 1.8)
+			elif a.pos.y < 55.0:
 				target_v.y = absf(target_v.y) + 12.0
 			a.vel = a.vel.lerp(target_v, dt * 1.8)
 			_move_agent(a, dt)
 			continue
 
-		# --- Донные крабы
+		# --- Донные падальщики (крабы, гигантские изоподы, крабы-йети)
 		if a.sp.bottom:
 			a.wander_timer -= dt
 			if a.wander_timer <= 0.0:
 				a.wander_timer = _rng.randf_range(1.5, 4.0)
 				a.wander_dir = Vector2(-1.0 if _rng.randf() < 0.5 else 1.0, 0.0)
-			var flee_x := 0.0
+			var move_x := a.wander_dir.x * spd
 			if has_player and not p_hidden and p_size > a.size * 1.15 and a.pos.distance_to(p_pos) < 200.0:
-				flee_x = signf(a.pos.x - p_pos.x) * spd * 1.85
-			a.vel.x = lerpf(a.vel.x, flee_x if flee_x != 0.0 else a.wander_dir.x * spd, dt * 4.5)
+				move_x = signf(a.pos.x - p_pos.x) * spd * 1.85
+			elif food != null and bool(a.sp.scavenger):
+				var carc: Dictionary = food.nearest_carcass(a.pos, 720.0)
+				if not carc.is_empty():
+					var cp: Vector2 = carc.pos
+					move_x = signf(cp.x - a.pos.x) * spd * 1.45
+					if a.bite_cd <= 0.0 and a.pos.distance_to(cp) < a.size * 0.8 + float(carc.r) + 12.0:
+						a.bite_cd = 1.6
+						food.npc_scavenge_near(a.pos, a.size + 18.0)
+						a.hp = minf(a.max_hp, a.hp + a.max_hp * 0.15)
+						if vfx != null and a.pos.distance_to(focus_pos) < view_half.x * 1.1:
+							vfx.spawn_bite(cp, Color(0.82, 0.18, 0.20, 0.72), 0.35)
+			a.vel.x = lerpf(a.vel.x, move_x, dt * 4.5)
 			var nx: float = clampf(a.pos.x + a.vel.x * dt, 80.0, Biomes.WORLD_W - 80.0)
 			if World.floor_at(nx) > 16.0:
 				a.pos.x = nx
@@ -203,14 +284,32 @@ func tick(dt: float, focus_pos: Vector2, view_half: Vector2, player: Node) -> vo
 			a.node.position = a.pos
 			continue
 
-		# --- Дыхание воздухом у NPC-китов, дельфинов, черепах, тюленей, пингвинов, крокодилов
+		# --- СТАНЦИЯ ОЧИСТКИ: Губан-чистильщик лечит раненого/медленного игрока!
+		if beh == "cleaner":
+			if vfx != null and _rng.randf() < dt * 0.8 and a.pos.distance_to(focus_pos) < view_half.x * 1.1:
+				vfx.spawn_clean_sparkle(a.pos)
+			var clean_target := a.home_pos
+			if has_player and p_vel.length() < 115.0 and a.pos.distance_to(p_pos) < 190.0 + p_size * 0.5:
+				clean_target = p_pos + Vector2(sin(_time_s * 5.0 + a.uid) * (p_size * 0.3 + 12.0), cos(_time_s * 4.0) * 14.0)
+				if a.clean_cd <= 0.0 and a.pos.distance_to(p_pos) < p_size * 0.55 + 48.0:
+					a.clean_cd = 0.85
+					if player.has_method("receive_cleaning"):
+						player.receive_cleaning(a.pos)
+			var to_t := clean_target - a.pos
+			var dv: Vector2 = to_t.normalized() * minf(spd, to_t.length() * 2.2) if to_t.length() > 8.0 else Vector2(sin(_time_s * 2.0 + a.uid) * 28.0, cos(_time_s * 1.7 + a.uid) * 14.0)
+			if is_night:
+				dv *= 0.45
+			a.vel = a.vel.lerp(dv, minf(1.0, dt * 5.0))
+			_move_agent(a, dt)
+			continue
+
+		# --- Дыхание воздухом у NPC-китов, дельфинов, черепах, тюленей, пингвинов, крокодилов, моржей, бегемотов
 		var max_a: float = float(a.sp.air)
 		if max_a > 0.0:
 			var has_ice := World.has_ice(a.pos.x)
 			if a.pos.y <= maxf(34.0, a.size * 0.30) and not has_ice:
 				if a.air < max_a * 0.72 and a.spout_cd <= 0.0 and vfx != null and a.pos.distance_to(focus_pos) < view_half.x * 1.4:
 					a.spout_cd = 6.0
-					# Фонтан воды / пузыри при вдохе кита!
 					var str_sp: float = clampf(a.size / 140.0, 0.5, 2.4)
 					vfx.spawn_splash(a.pos.x, str_sp * 0.75)
 					vfx.spawn_bubbles(Vector2(a.pos.x, 18.0), clampi(int(6 * str_sp), 4, 16), 18.0 * str_sp, str_sp * 0.7)
@@ -218,7 +317,7 @@ func tick(dt: float, focus_pos: Vector2, view_half: Vector2, player: Node) -> vo
 			else:
 				a.air = maxf(0.0, a.air - dt * 2.2)
 
-		# --- Сенсоры: угроза, добыча, стая, винты/сети, запах крови
+		# --- Сенсоры: угроза, добыча, стая, хозяин для прилипалы, винты/сети, запах крови
 		var threat_pos := Vector2.ZERO
 		var threat_vel := Vector2.ZERO
 		var threat_dist := 1e9
@@ -228,13 +327,23 @@ func tick(dt: float, focus_pos: Vector2, view_half: Vector2, player: Node) -> vo
 		var prey_agent: Agent = null
 		var prey_is_player := false
 
+		var host_pos := Vector2.ZERO
+		var host_vel := Vector2.ZERO
+		var host_dist := 1e9
+		var has_host := false
+
 		var school_center := Vector2.ZERO
 		var school_vel := Vector2.ZERO
 		var school_sep := Vector2.ZERO
 		var school_n := 0
 		var school_alert := false
 
-		var detect_r: float = clampf(210.0 + a.size * 2.4, 210.0, 920.0)
+		var detect_r: float = clampf(210.0 + a.size * 2.4, 210.0, 960.0)
+		if is_night and bool(a.sp.nocturnal):
+			detect_r *= 1.26
+		elif is_night and beh == "reef":
+			detect_r *= 0.65
+
 		var near := query_radius(a.pos, detect_r)
 		for o in near:
 			if o == a or o.hp <= 0.0:
@@ -249,13 +358,20 @@ func tick(dt: float, focus_pos: Vector2, view_half: Vector2, player: Node) -> vo
 				var min_d: float = (a.size + o.size) * 0.92
 				if d < min_d and d > 0.01:
 					school_sep += (a.pos - o.pos) / d * (min_d - d) * 2.2
+			# Хозяин для рыбы-прилипалы (крупная акула, манта или кит!)
+			if beh == "remora" and o.size >= 155.0 and d < host_dist:
+				host_dist = d
+				host_pos = o.pos + Vector2(-o.facing * o.size * 0.12, o.size * 0.24)
+				host_vel = o.vel
+				has_host = true
 			if a.blind_timer <= 0.0:
-				# Угроза: крупный хищник
+				# Хищники соблюдают перемирие с губанами-чистильщиками и рыбами-прилипалами!
+				if bool(o.sp.cleaner) or bool(o.sp.remora):
+					continue
 				if o.size > a.size * 1.25 and float(o.sp.aggr) > 0.15 and d < threat_dist:
 					threat_dist = d
 					threat_pos = o.pos
 					threat_vel = o.vel
-				# Добыча: меньше нас (или стая пираний/касаток атакует даже равного/чуть большего!)
 				var pack_bonus := 1.28 if (beh == "pack" and school_n >= 2) else 1.0
 				var size_ok: bool = o.size < a.size * 0.65 * pack_bonus
 				if float(a.sp.aggr) > 0.25 and a.sp.diet in ["carn", "omni"] and size_ok and not o.sp.jelly:
@@ -265,20 +381,35 @@ func tick(dt: float, focus_pos: Vector2, view_half: Vector2, player: Node) -> vo
 						prey_pos = o.pos
 						prey_vel = o.vel
 						prey_agent = o
-				# Фильтратор (киты/манты) тяготеет к косякам криля и сардин
 				elif beh == "filter" and o.size <= 16.0 and d < prey_dist:
 					prey_dist = d
 					prey_pos = o.pos
 					prey_vel = o.vel
 					prey_agent = o
 
-		# Проверяем игрока
+		# Проверяем игрока (боковая линия слышит шумный спринт и упускает тихое подкрадывание!)
 		if has_player and a.blind_timer <= 0.0:
 			var dp := a.pos.distance_to(p_pos)
-			var vis_r: float = detect_r * (0.24 if p_hidden else (1.55 if p_bleeding and float(a.sp.aggr) > 0.45 else 1.0))
+			if beh == "remora" and p_size >= 155.0 and dp < host_dist:
+				host_dist = dp
+				host_pos = p_pos + Vector2(0.0, p_size * 0.26)
+				host_vel = p_vel
+				has_host = true
+			var noise_mult := 1.0
+			if p_hidden:
+				noise_mult = 0.20
+			elif p_speed_ratio > 1.15:
+				noise_mult = 1.32 # Шумный рывок чувствуется боковой линией дальше!
+			elif p_speed_ratio < 0.35:
+				noise_mult = 0.62 # Тихое подкрадывание!
+			if p_bleeding and float(a.sp.aggr) > 0.45:
+				noise_mult = maxf(noise_mult, 1.60)
+			if bool(a.sp.electro) and p_hidden:
+				noise_mult = maxf(noise_mult, 0.55) # Акулы и скаты всё равно чувствуют электросигналы ближе!
+			var vis_r: float = detect_r * noise_mult
 			if dp < vis_r:
 				var eff_p_size := p_size * (1.85 if p_inflated else 1.0)
-				if eff_p_size > a.size * 1.22 and (player.sp.diet != "herb" and player.sp.diet != "filter"):
+				if eff_p_size > a.size * 1.22 and (player.sp.diet != "herb" and player.sp.diet != "filter") and beh != "remora":
 					if dp < threat_dist:
 						threat_dist = dp
 						threat_pos = p_pos
@@ -294,7 +425,7 @@ func tick(dt: float, focus_pos: Vector2, view_half: Vector2, player: Node) -> vo
 							prey_agent = null
 							prey_is_player = true
 
-		# Морские опасности (винты танкеров и траловые сети) — умные рыбы избегают их!
+		# Морские опасности (винты танкеров и траловые сети)
 		for dz in dangers:
 			var dzp: Vector2 = dz.pos
 			var dzr: float = float(dz.r) + a.size * 1.2 + 95.0
@@ -317,16 +448,19 @@ func tick(dt: float, focus_pos: Vector2, view_half: Vector2, player: Node) -> vo
 					scent_pos = sp_v
 					has_scent = true
 
-		# --- Принятие решений (реалистичное поведение по архетипам)
+		# Поиск тонущих туш для падальщиков и оппортунистов
+		var carcass_target: Dictionary = {}
+		if food != null and prey_dist > detect_r * 0.75 and (bool(a.sp.scavenger) or float(a.sp.aggr) >= 0.50):
+			carcass_target = food.nearest_carcass(a.pos, 920.0)
+
+		# --- Принятие решений
 		var desired_vel := Vector2.ZERO
 		var sprint_drain := false
 
 		if max_a > 0.0 and a.air < max_a * 0.20 and threat_dist > detect_r * 0.45:
-			# Срочное всплытие за воздухом (в полынью, если подо льдом)
 			a.state = SURFACE
 			var surf_x := a.pos.x
 			if World.has_ice(a.pos.x):
-				# Ищем ближайшую открытую полынью слева или справа
 				for step_i in range(1, 14):
 					if not World.has_ice(a.pos.x + step_i * 180.0):
 						surf_x = a.pos.x + step_i * 180.0
@@ -342,11 +476,21 @@ func tick(dt: float, focus_pos: Vector2, view_half: Vector2, player: Node) -> vo
 			a.state = WANDER
 			desired_vel = (a.lure_target - a.pos).normalized() * spd * 1.05
 		elif threat_dist < detect_r * 0.88:
-			# --- УМНОЕ БЕГСТВО + ОБОРОНИТЕЛЬНЫЙ ШАР (BAIT BALL)
+			# --- Летучая рыба выпрыгивает и парит над волнами при бегстве у поверхности!
+			if bool(a.sp.glider) and a.glide_cd <= 0.0 and a.pos.y < 145.0 and not World.has_ice(a.pos.x):
+				var away_x: float = signf(a.pos.x - threat_pos.x)
+				if absf(away_x) < 0.1: away_x = 1.0
+				a.glide_timer = _rng.randf_range(1.6, 2.5)
+				a.pos.y = -4.0
+				a.vel = Vector2(away_x * spd * 1.95, -145.0)
+				if vfx != null and a.pos.distance_to(focus_pos) < view_half.x * 1.2:
+					vfx.spawn_splash(a.pos.x, 0.5)
+				continue
+
+			# --- УМНОЕ БЕГСТВО + ОБОРОНИТЕЛЬНЫЙ ВИХРЕВОЙ ШАР (BAIT BALL)
 			a.state = FLEE
 			sprint_drain = true
 			var away := (a.pos - threat_pos).normalized()
-			# Перпендикулярный рывок (уворот от траектории броска хищника!)
 			if threat_vel.length_squared() > 400.0:
 				var perp := threat_vel.normalized().orthogonal()
 				if perp.dot(away) < 0.0:
@@ -354,40 +498,54 @@ func tick(dt: float, focus_pos: Vector2, view_half: Vector2, player: Node) -> vo
 				away = (away * 0.65 + perp * 0.55).normalized()
 
 			if beh == "school" and school_n >= 3:
-				# Плотный вихревой оборонительный шар (bait-ball!) вокруг центра стаи
 				var ctr := school_center / float(school_n)
 				var to_c := ctr - a.pos
 				var swirl := to_c.orthogonal().normalized() * (1.0 if a.school_id % 2 == 0 else -1.0)
 				if threat_dist < maxf(95.0, a.size * 4.5):
-					# Вспышка разлёта (flash-expansion), когда хищник врезается в косяк!
 					desired_vel = (away * 1.25 + swirl * 0.35).normalized() * spd * 1.62
 				else:
 					desired_vel = (away * 0.52 + to_c.normalized() * 0.42 + swirl * 0.65).normalized() * spd * 1.42 + school_sep * 2.0
 			elif beh == "reef" and a.pos.distance_to(a.home_pos) < 500.0:
-				# Рифовая рыба ныряет обратно к родному кораллу/укрытию!
 				var to_home := (a.home_pos - a.pos).normalized()
 				desired_vel = (away * 0.55 + to_home * 0.75).normalized() * spd * 1.45
 			else:
 				desired_vel = away * spd * (1.48 if a.stamina > 15.0 else 1.05)
+		elif beh == "remora" and has_host:
+			a.state = WANDER
+			var to_h := host_pos - a.pos
+			desired_vel = host_vel + to_h * 2.4
+			if desired_vel.length() > spd * 1.6:
+				desired_vel = desired_vel.normalized() * spd * 1.6
 		elif prey_dist < detect_r * 0.95:
-			# --- УМНАЯ ОХОТА (ЗАСАДА / СТАЙНЫЙ ПЕРЕХВАТ С УПРЕЖДЕНИЕМ / ФИЛЬТРАЦИЯ)
+			# --- УМНАЯ ОХОТА (ЗАСАДА / СТАЙНЫЙ ПЕРЕХВАТ / ПУЗЫРЬКОВАЯ СЕТЬ ГОРБАЧА / ХЛЫСТ ЛИСЬЕЙ АКУЛЫ)
 			var real_dist := a.pos.distance_to(prey_pos)
 			if beh == "ambush" and a.lunge_timer <= 0.0 and real_dist > maxf(135.0, a.size * 2.4):
-				# Засадчик крадётся или замирает, поджидая жертву на дистанции броска!
 				a.state = AMBUSH
-				desired_vel = (prey_pos - a.pos).normalized() * spd * 0.24
+				desired_vel = (prey_pos - a.pos).normalized() * spd * 0.22
 			else:
 				a.state = CHASE
 				if beh == "ambush" and a.lunge_cd <= 0.0 and real_dist <= maxf(145.0, a.size * 2.6):
-					# Взрывной засадный рывок!
 					a.lunge_timer = 0.85
 					a.lunge_cd = 4.5
 					if vfx != null and a.pos.distance_to(focus_pos) < view_half.x * 1.2:
 						vfx.spawn_bubbles(a.pos, 6, a.size * 0.2, 0.8)
-				# Расчёт точки упреждения (lead interception!)
+				# Горбатый кит выпускает пузырьковую сеть вокруг косяков!
+				if String(a.sp.id) == "humpback" and a.lunge_cd <= 0.0 and real_dist < 420.0:
+					a.lunge_cd = 7.0
+					if vfx != null and a.pos.distance_to(focus_pos) < view_half.x * 1.3:
+						vfx.spawn_bubbles(prey_pos, 18, 95.0, 1.4)
+						vfx.spawn_ring(prey_pos, 45.0, 210.0, Color(0.75, 0.95, 1.0, 0.55), 3.0, 1.1)
+				# Лисья акула оглушает косяк ударом хлыста-хвоста!
+				if String(a.sp.id) == "thresher_shark" and a.lunge_cd <= 0.0 and real_dist < a.size * 1.1:
+					a.lunge_cd = 6.5
+					if vfx != null and a.pos.distance_to(focus_pos) < view_half.x * 1.2:
+						vfx.spawn_ring(a.pos, 20.0, 190.0, Color(0.72, 0.92, 1.0, 0.72), 4.0, 0.55)
+					for st in query_radius(a.pos, 185.0):
+						if st != a and st.size < a.size * 0.45:
+							st.stun_timer = 2.0
+
 				var lead_t: float = clampf(real_dist / maxf(80.0, spd * 1.35), 0.0, 0.75)
 				var aim_pos := prey_pos + prey_vel * lead_t
-				# Стайное окружение с флангов
 				if beh == "pack" and school_n >= 1 and real_dist > a.size * 1.4:
 					var flank_s: float = float((a.uid % 3) - 1) * 0.55
 					var perp := (aim_pos - a.pos).normalized().orthogonal()
@@ -416,15 +574,22 @@ func tick(dt: float, focus_pos: Vector2, view_half: Vector2, player: Node) -> vo
 					if vfx != null and a.pos.distance_to(focus_pos) < view_half.x * 1.25:
 						vfx.spawn_bite(prey_agent.pos, Color(0.85, 0.14, 0.16, 0.88), clampf(prey_agent.size / 36.0, 0.4, 1.6))
 					if prey_agent.hp <= 0.0:
-						add_blood_scent(prey_agent.pos, 1300.0, 12.0)
-						if food != null and beh != "filter":
-							food.spawn_meat(prey_agent.pos, clampi(int(prey_agent.size / 26.0), 1, 5), maxf(6.0, prey_agent.size * 0.48), maxf(10.0, prey_agent.size * 0.42), clampf(prey_agent.size / 42.0, 0.5, 2.2))
+						_on_agent_death(prey_agent, beh != "filter")
+		elif not carcass_target.is_empty():
+			# Падальщики и акулы плывут к тонущей туше!
+			a.state = SCAVENGE
+			var cp: Vector2 = carcass_target.pos
+			desired_vel = (cp - a.pos).normalized() * spd * 1.05
+			if a.bite_cd <= 0.0 and a.pos.distance_to(cp) < a.size * 0.55 + float(carcass_target.r) + 14.0:
+				a.bite_cd = 1.15
+				food.npc_scavenge_near(a.pos, a.size * 0.65 + 22.0)
+				a.hp = minf(a.max_hp, a.hp + a.max_hp * 0.12)
+				if vfx != null and a.pos.distance_to(focus_pos) < view_half.x * 1.15:
+					vfx.spawn_bite(cp, Color(0.85, 0.16, 0.18, 0.78), clampf(a.size / 50.0, 0.35, 1.1))
 		elif has_scent:
-			# Хищник идёт на запах крови!
 			a.state = CHASE
 			desired_vel = (scent_pos - a.pos).normalized() * spd * 1.22
 		elif beh == "ambush" and a.pos.distance_to(a.home_pos) < 350.0 and a.wander_timer > 0.0:
-			# Засадчик терпеливо замирает у дна/травы
 			a.state = AMBUSH
 			a.wander_timer -= dt
 			desired_vel = a.wander_dir * spd * 0.08
@@ -435,31 +600,35 @@ func tick(dt: float, focus_pos: Vector2, view_half: Vector2, player: Node) -> vo
 				a.wander_timer = _rng.randf_range(2.2, 5.2)
 				var ang := _rng.randf_range(-0.48, 0.48) + (0.0 if _rng.randf() < 0.5 else PI)
 				a.wander_dir = Vector2(cos(ang), sin(ang) * 0.40).normalized()
-			desired_vel = a.wander_dir * spd * (0.68 if not school_alert else 1.2)
-			# Стайные правила (Boids) для красивых плотных косяков
+			var diurnal_slow := 0.45 if (is_night and beh == "reef" and not bool(a.sp.nocturnal)) else 1.0
+			desired_vel = a.wander_dir * spd * (0.68 if not school_alert else 1.2) * diurnal_slow
 			if school_n > 0:
 				var ctr := school_center / float(school_n)
 				var to_c := ctr - a.pos
 				var coh := to_c.normalized() * spd * clampf(to_c.length() / 140.0, 0.15, 0.72)
 				var ali := (school_vel / float(school_n)).normalized() * spd * 0.62
 				desired_vel = desired_vel * 0.25 + coh + ali + school_sep * 2.6
-				var cap := spd * (1.28 if school_alert else 0.92)
+				var cap := spd * (1.28 if school_alert else 0.92) * diurnal_slow
 				if desired_vel.length() > cap:
 					desired_vel = desired_vel.normalized() * cap
-			elif beh == "reef" and a.pos.distance_to(a.home_pos) > 360.0:
-				desired_vel = desired_vel.lerp((a.home_pos - a.pos).normalized() * spd * 0.6, 0.45)
+			elif beh == "reef" and a.pos.distance_to(a.home_pos) > (180.0 if is_night else 360.0):
+				desired_vel = desired_vel.lerp((a.home_pos - a.pos).normalized() * spd * 0.6, 0.5)
 
-		# Выносливость NPC
 		if sprint_drain:
 			a.stamina = maxf(0.0, a.stamina - 16.0 * dt)
 		else:
 			a.stamina = minf(100.0, a.stamina + 14.0 * dt)
 
-		# Удержание в родной глубине и типе воды + обход островов и пляжей
+		# Удержание в родной глубине (с учётом ночной вертикальной миграции DVM!) + обход островов
 		var fy := World.floor_at(a.pos.x)
 		var cy := World.ceil_at(a.pos.x)
-		var min_y: float = maxf(maxf(22.0 + a.size * 0.26, cy + a.size * 0.35), float(a.sp.depth[0]))
-		var max_y: float = minf(fy - a.size * 0.38 - 14.0, float(a.sp.depth[1]))
+		var d0: float = float(a.sp.depth[0])
+		var d1: float = float(a.sp.depth[1])
+		if is_night and bool(a.sp.dvm):
+			d0 *= 0.35
+			d1 *= 0.55
+		var min_y: float = maxf(maxf(22.0 + a.size * 0.26, cy + a.size * 0.35), d0)
+		var max_y: float = minf(fy - a.size * 0.38 - 14.0, d1)
 		if max_y < min_y:
 			max_y = min_y + 10.0
 		if a.state != SURFACE:
@@ -468,7 +637,6 @@ func tick(dt: float, focus_pos: Vector2, view_half: Vector2, player: Node) -> vo
 			elif a.pos.y > max_y:
 				desired_vel.y -= (a.pos.y - max_y) * 2.4
 
-		# Не выбрасываемся на сушу (острова/пляжи) — уходим в сторону глубины
 		var ahead_x: float = clampf(a.pos.x + signf(desired_vel.x if absf(desired_vel.x) > 1.0 else a.wander_dir.x) * (120.0 + a.size * 0.8), 60.0, Biomes.WORLD_W - 60.0)
 		if World.floor_at(ahead_x) < a.size * 0.55 + 24.0:
 			desired_vel.x = -desired_vel.x
@@ -482,11 +650,25 @@ func tick(dt: float, focus_pos: Vector2, view_half: Vector2, player: Node) -> vo
 		if not a.sp.cold and a.pos.x > 98200.0:
 			desired_vel.x = -absf(spd)
 
-		# Лёгкий снос океанским течением
 		var cur := Biomes.current_at(a.pos.x, a.pos.y, _time_s) * clampf(1.0 - a.size / 650.0, 0.2, 0.85)
 		var turn_rate: float = clampf(5.6 - a.size * 0.0042, 1.35, 5.6)
 		a.vel = a.vel.lerp(desired_vel + cur, minf(1.0, dt * turn_rate))
 		_move_agent(a, dt)
+
+		# Поднятие облаков донного песка/ила крупными рыбами у самого дна!
+		if a.size >= 75.0 and a.silt_cd <= 0.0 and a.vel.length() > spd * 0.55 and (fy - a.pos.y) < a.size * 0.65:
+			a.silt_cd = 0.45
+			if vfx != null and a.pos.distance_to(focus_pos) < view_half.x * 1.1:
+				vfx.spawn_silt(Vector2(a.pos.x, fy - 4.0), Biomes.ground_color(a.pos.x), clampf(a.size / 140.0, 0.5, 1.6))
+
+func _on_agent_death(a: Agent, drop_food: bool = true) -> void:
+	add_blood_scent(a.pos, 1450.0, 14.0)
+	if drop_food and food != null:
+		if a.size >= 92.0:
+			food.spawn_carcass(a.pos, a.size, maxf(14.0, a.size * 0.62), maxf(18.0, a.size * 0.45))
+			food.spawn_meat(a.pos, clampi(int(a.size / 55.0), 1, 4), maxf(8.0, a.size * 0.42), maxf(12.0, a.size * 0.35), clampf(a.size / 48.0, 0.5, 2.0))
+		else:
+			food.spawn_meat(a.pos, clampi(int(a.size / 28.0), 1, 5), maxf(7.0, a.size * 0.50), maxf(11.0, a.size * 0.42), clampf(a.size / 42.0, 0.5, 2.2))
 
 func _move_agent(a: Agent, dt: float) -> void:
 	a.pos += a.vel * dt
@@ -624,6 +806,7 @@ func _create_agent(sp: Dictionary, pos: Vector2, school_id: int, dir_x: float) -
 	a.hp = a.max_hp
 	a.air = float(sp.air) * _rng.randf_range(0.45, 1.0) if float(sp.air) > 0.0 else 100.0
 	a.school_id = school_id
+	a.voice_cd = _rng.randf_range(3.0, 14.0)
 	a.wander_dir = Vector2(dir_x, _rng.randf_range(-0.18, 0.18)).normalized()
 	a.vel = a.wander_dir * float(sp.speed) * 0.50
 	a.wander_timer = _rng.randf_range(1.4, 4.2)
@@ -664,7 +847,7 @@ func query_radius(pos: Vector2, radius: float) -> Array[Agent]:
 						out.append(a)
 	return out
 
-func damage_agent(a: Agent, dmg: float, knock_dir: Vector2, cause_bleed: bool = false) -> bool:
+func damage_agent(a: Agent, dmg: float, knock_dir: Vector2, cause_bleed: bool = false, cause_venom: bool = false) -> bool:
 	if a.hp <= 0.0:
 		return false
 	a.hp -= dmg
@@ -672,14 +855,13 @@ func damage_agent(a: Agent, dmg: float, knock_dir: Vector2, cause_bleed: bool = 
 	if cause_bleed:
 		a.bleed_timer = maxf(a.bleed_timer, 6.0)
 		add_blood_scent(a.pos, 1300.0, 12.0)
+	if cause_venom:
+		a.venom_timer = maxf(a.venom_timer, 6.0)
 	a.vel += knock_dir * clampf(140.0 / maxf(1.0, a.size / 40.0), 30.0, 220.0)
 	if a.hp <= 0.0:
-		add_blood_scent(a.pos, 1450.0, 14.0)
 		if vfx != null:
 			vfx.spawn_bite(a.pos, Color(0.88, 0.16, 0.18, 0.92), clampf(a.size / 35.0, 0.5, 2.2))
-		if food != null:
-			var pieces: int = clampi(int(a.size / 32.0), 1, 6)
-			food.spawn_meat(a.pos, pieces, maxf(8.0, a.size * 0.55), maxf(12.0, a.size * 0.45), clampf(a.size / 45.0, 0.5, 2.5))
+		_on_agent_death(a, true)
 		return true
 	return false
 

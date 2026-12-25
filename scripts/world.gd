@@ -256,7 +256,7 @@ func _build_chunk(x0: float, x1: float) -> void:
 				for r in 3:
 					idx.append_array([b + r, ti + r, ti + r + 1, b + r, ti + r + 1, b + r + 1])
 		prev_ok = ok
-		x += 18.0
+		x += 20.0
 	if idx.size() > 0:
 		var im := MeshInstance2D.new()
 		im.mesh = _mesh(verts, cols, idx)

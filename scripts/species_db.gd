@@ -18,16 +18,20 @@ const ABILITIES := {
 	"": "Нет особой способности",
 	"dash": "Рывок: мощное ускорение, удар таранит добычу (Q)",
 	"ink": "Чернила: облако чернил, хищники теряют тебя из виду (Q)",
-	"camo": "Маскировка: становишься почти невидимым на 6 сек (Q)",
+	"camo": "Маскировка: сливаешься с водой и дном на 6 сек + крит из засады (Q)",
 	"inflate": "Раздувание: становишься шаром с шипами, тебя нельзя проглотить (Q)",
 	"shock": "Электроразряд: бьёт током всех вокруг (Q)",
-	"power_bite": "Смертельный захват: следующий укус наносит x3 урона (Q)",
+	"power_bite": "Смертельный захват: следующий укус наносит x3 урона и рвёт плоть (Q)",
 	"shell": "Панцирь: прячешься, урон снижен на 85% (Q)",
-	"sonar": "Эхолокация: показывает всех существ вокруг (Q)",
+	"sonar": "Эхолокация: акустический импульс подсвечивает существ и глубину (Q)",
 	"lure": "Приманка: светящаяся удочка притягивает мелких рыб (Q)",
 	"fear": "Рёв: все слабые существа вокруг в ужасе и оцепенении (Q)",
 	"frenzy": "Ярость: скорость и урон выше на 5 сек (Q)",
 	"krakenfear": "Тьма бездны: чернила + ужас для всех вокруг (Q)",
+	"tail_slap": "Удар хвостом: ударная волна оглушает и калечит косяки вокруг (Q)",
+	"sonic_punch": "Кавитационный удар: сверхзвуковой щелчок с ударной вспышкой (Q)",
+	"venom_cloud": "Ядовитые иглы: облако токсина отравляет и отпугивает врагов (Q)",
+	"whale_song": "Песнь глубин: низкочастотная волна притягивает криль и разгоняет хищников (Q)",
 }
 
 var S := {}
@@ -51,53 +55,79 @@ func _defaults(s: Dictionary) -> void:
 		"air": 0.0, "diet": "carn", "ability": "", "biomes": {}, "depth": [30.0, 750.0], "school": 0,
 		"aggr": 0.3, "npc": true, "bottom": false, "glow": Color(0, 0, 0, 0), "desc": "", "jelly": false,
 		"upright": false, "sting": 0.0, "hp": 10.0, "bite": 2.0, "speed": 100.0, "size": 20.0,
-		"real_m": 0.5, "behavior": "pelagic", "bleed": 0.0}
+		"real_m": 0.5, "behavior": "pelagic", "bleed": 0.0,
+		"electro": false, "nocturnal": false, "dvm": false, "cleaner": false, "remora": false,
+		"glider": false, "venom": false, "burrow": false, "scavenger": false, "ram_vent": false,
+		"whale_voice": false, "regen": false}
 	for k in d:
 		if not s.has(k):
 			s[k] = d[k]
 
-## Приближаем размеры, стайность, глубины и поведение к реальной биологии!
+## Приближаем размеры, стайность, глубины, биологические сенсоры и поведение к реальной биологии!
 func _calibrate_realism() -> void:
 	# Реальные длины видов в метрах (1 м = 30 px, с читаемым минимумом 6.5 px для микроорганизмов)
 	var real_lengths := {
-		"larva": 0.04, "krill": 0.06, "fry": 0.07, "shrimp": 0.09, "tadpole": 0.08,
-		"stickleback": 0.10, "clownfish": 0.11, "minnow": 0.12, "hatchetfish": 0.10,
-		"lanternfish": 0.14, "seahorse": 0.16, "sardine": 0.22, "amphipod": 0.28,
-		"snailfish": 0.25, "crab": 0.24, "frog": 0.18, "koi": 0.35, "tang": 0.30,
-		"angelfish": 0.35, "piranha": 0.32, "perch": 0.38, "puffer": 0.45,
-		"mackerel": 0.48, "cuttlefish": 0.55, "icefish": 0.55, "moon_jelly": 0.40,
-		"jelly": 0.65, "arctic_char": 0.72, "parrotfish": 0.85, "cod": 1.05,
-		"vampire_squid": 0.45, "dumbo": 0.55, "carp": 0.95, "penguin": 0.95,
-		"angler": 1.05, "eel": 1.15, "pike": 1.35, "barracuda": 1.65,
-		"octopus": 1.50, "turtle": 1.40, "squid": 1.55, "moray": 1.90,
-		"gulper": 1.75, "electric_eel": 2.10, "grouper": 2.20, "catfish": 2.40,
-		"gar": 2.50, "caiman": 2.60, "seal": 2.40, "polar_bear": 2.60,
-		"reef_shark": 2.40, "arapaima": 2.90, "dolphin": 3.00, "tuna": 3.10,
-		"sunfish": 3.00, "sturgeon": 3.60, "swordfish": 4.20, "hammerhead": 4.60,
-		"beluga": 4.80, "narwhal": 5.00, "manta": 5.80, "saltcroc": 6.00,
-		"greenland_shark": 6.20, "great_white": 6.40, "orca": 8.60, "oarfish": 9.50,
-		"giant_squid": 12.50, "humpback": 15.50, "bowhead": 18.00, "sperm_whale": 19.00,
-		"megalodon": 19.50, "mosasaur": 18.50, "kraken": 24.00, "blue_whale": 30.00
+		"larva": 0.04, "dragonfly_nymph": 0.06, "krill": 0.06, "fry": 0.07, "shrimp": 0.09, "tadpole": 0.08,
+		"stickleback": 0.10, "clownfish": 0.11, "minnow": 0.12, "hatchetfish": 0.10, "cleaner_wrasse": 0.14,
+		"lanternfish": 0.14, "seahorse": 0.16, "barreleye": 0.18, "yeti_crab": 0.22, "sardine": 0.22,
+		"nautilus": 0.24, "crab": 0.24, "snailfish": 0.25, "amphipod": 0.28, "axolotl": 0.28,
+		"mantis_shrimp": 0.28, "frog": 0.18, "koi": 0.35, "tang": 0.30, "flying_fish": 0.36,
+		"angelfish": 0.35, "piranha": 0.32, "perch": 0.38, "stonefish": 0.40, "lionfish": 0.42,
+		"puffer": 0.45, "viperfish": 0.45, "giant_isopod": 0.45, "mackerel": 0.48, "cuttlefish": 0.55,
+		"icefish": 0.55, "moon_jelly": 0.40, "flounder": 0.60, "remora": 0.65, "jelly": 0.65,
+		"arctic_char": 0.72, "man_o_war": 0.75, "parrotfish": 0.85, "salmon": 0.95, "cod": 1.05,
+		"vampire_squid": 0.45, "dumbo": 0.55, "carp": 0.95, "penguin": 0.95, "angler": 1.05,
+		"snapping_turtle": 1.15, "eel": 1.15, "electric_catfish": 1.20, "marine_iguana": 1.30,
+		"pike": 1.35, "sea_otter": 1.35, "mahi_mahi": 1.50, "goliath_tigerfish": 1.55,
+		"barracuda": 1.65, "octopus": 1.50, "turtle": 1.40, "squid": 1.55, "sea_snake": 1.80,
+		"moray": 1.90, "gulper": 1.75, "frilled_shark": 2.10, "electric_eel": 2.10,
+		"grouper": 2.20, "catfish": 2.40, "fresh_stingray": 2.40, "gar": 2.50, "caiman": 2.60,
+		"seal": 2.40, "polar_bear": 2.60, "reef_shark": 2.40, "eagle_ray": 2.80, "arapaima": 2.90,
+		"dolphin": 3.00, "tuna": 3.10, "sunfish": 3.00, "manatee": 3.40, "sailfish": 3.40,
+		"leopard_seal": 3.40, "walrus": 3.50, "sturgeon": 3.60, "hippo": 4.20, "goblin_shark": 4.20,
+		"swordfish": 4.20, "hammerhead": 4.60, "beluga": 4.80, "narwhal": 5.00, "thresher_shark": 5.20,
+		"sawfish": 5.40, "manta": 5.80, "saltcroc": 6.00, "greenland_shark": 6.20, "great_white": 6.40,
+		"magnapinna": 7.50, "orca": 8.60, "oarfish": 9.50, "giant_squid": 12.50, "whale_shark": 13.50,
+		"humpback": 15.50, "bowhead": 18.00, "sperm_whale": 19.00, "megalodon": 19.50,
+		"mosasaur": 18.50, "kraken": 24.00, "blue_whale": 30.00
 	}
 	# Крупные реалистичные косяки и стаи
 	var schools := {
-		"krill": 28, "sardine": 26, "minnow": 20, "lanternfish": 20, "mackerel": 18,
-		"piranha": 14, "fry": 12, "tadpole": 12, "cod": 12, "tang": 12,
-		"hatchetfish": 12, "amphipod": 10, "perch": 8, "stickleback": 10, "tuna": 8,
-		"arctic_char": 8, "icefish": 8, "penguin": 7, "squid": 7, "dolphin": 6,
-		"clownfish": 5, "snailfish": 5, "narwhal": 5, "beluga": 4, "orca": 4,
-		"hammerhead": 4, "carp": 5, "koi": 5, "moon_jelly": 6
+		"krill": 28, "sardine": 26, "minnow": 20, "lanternfish": 20, "mackerel": 18, "flying_fish": 16,
+		"piranha": 14, "fry": 12, "tadpole": 12, "cod": 12, "tang": 12, "salmon": 12,
+		"hatchetfish": 12, "amphipod": 10, "perch": 8, "stickleback": 10, "tuna": 8, "mahi_mahi": 8,
+		"arctic_char": 8, "icefish": 8, "penguin": 7, "squid": 7, "dolphin": 6, "cleaner_wrasse": 4,
+		"clownfish": 5, "snailfish": 5, "narwhal": 5, "beluga": 4, "orca": 4, "walrus": 4,
+		"hammerhead": 4, "carp": 5, "koi": 5, "moon_jelly": 6, "eagle_ray": 2, "nautilus": 4
 	}
-	var ambush_ids := ["pike", "catfish", "caiman", "saltcroc", "moray", "angler", "grouper", "gar", "gulper", "octopus", "cuttlefish"]
-	var pack_ids := ["piranha", "orca", "dolphin", "reef_shark", "hammerhead", "barracuda", "tuna", "squid"]
-	var reef_ids := ["clownfish", "tang", "angelfish", "parrotfish", "puffer", "seahorse", "moray", "crab"]
+	var ambush_ids := ["pike", "catfish", "caiman", "saltcroc", "moray", "angler", "grouper", "gar",
+		"gulper", "octopus", "cuttlefish", "stonefish", "flounder", "snapping_turtle", "fresh_stingray",
+		"viperfish", "goblin_shark", "electric_catfish", "mantis_shrimp"]
+	var pack_ids := ["piranha", "orca", "dolphin", "reef_shark", "hammerhead", "barracuda", "tuna",
+		"squid", "goliath_tigerfish", "sailfish", "mahi_mahi", "leopard_seal"]
+	var reef_ids := ["clownfish", "tang", "angelfish", "parrotfish", "puffer", "seahorse", "moray",
+		"crab", "cleaner_wrasse", "lionfish", "stonefish", "mantis_shrimp", "sea_snake"]
 	var bleed_rates := {
-		"piranha": 0.45, "pike": 0.35, "barracuda": 0.50, "moray": 0.55,
-		"caiman": 0.55, "saltcroc": 0.70, "reef_shark": 0.55, "hammerhead": 0.50,
-		"great_white": 0.80, "greenland_shark": 0.60, "orca": 0.70,
-		"megalodon": 0.90, "mosasaur": 0.85, "swordfish": 0.60, "narwhal": 0.55,
-		"polar_bear": 0.65, "sperm_whale": 0.45, "kraken": 0.60
+		"piranha": 0.45, "pike": 0.35, "barracuda": 0.50, "moray": 0.55, "goliath_tigerfish": 0.65,
+		"caiman": 0.55, "saltcroc": 0.70, "reef_shark": 0.55, "hammerhead": 0.50, "sawfish": 0.68,
+		"great_white": 0.80, "greenland_shark": 0.60, "orca": 0.70, "thresher_shark": 0.52,
+		"goblin_shark": 0.62, "frilled_shark": 0.48, "leopard_seal": 0.65, "walrus": 0.55, "hippo": 0.60,
+		"megalodon": 0.90, "mosasaur": 0.85, "swordfish": 0.60, "sailfish": 0.55, "narwhal": 0.55,
+		"polar_bear": 0.65, "sperm_whale": 0.45, "kraken": 0.60, "snapping_turtle": 0.50
 	}
+	var electro_ids := ["great_white", "hammerhead", "reef_shark", "greenland_shark", "thresher_shark",
+		"goblin_shark", "frilled_shark", "whale_shark", "megalodon", "sawfish", "manta", "eagle_ray",
+		"fresh_stingray", "electric_eel", "electric_catfish", "sturgeon", "catfish"]
+	var nocturnal_ids := ["moray", "octopus", "reef_shark", "catfish", "electric_catfish", "viperfish",
+		"nautilus", "snapping_turtle", "gar", "goblin_shark", "frilled_shark", "squid"]
+	var dvm_ids := ["lanternfish", "hatchetfish", "viperfish", "squid", "nautilus", "krill", "barreleye"]
+	var burrow_ids := ["flounder", "stonefish", "fresh_stingray", "octopus", "cuttlefish", "catfish",
+		"snapping_turtle", "caiman", "saltcroc", "moray", "pike", "electric_catfish", "mantis_shrimp"]
+	var scavenger_ids := ["crab", "giant_isopod", "yeti_crab", "shrimp", "amphipod", "catfish",
+		"greenland_shark", "great_white", "sturgeon", "carp"]
+	var venom_ids := ["lionfish", "stonefish", "sea_snake", "fresh_stingray", "eagle_ray", "puffer", "man_o_war", "jelly"]
+	var ram_vent_ids := ["great_white", "hammerhead", "thresher_shark", "reef_shark", "tuna", "sailfish", "swordfish", "mahi_mahi"]
+	var whale_voice_ids := ["blue_whale", "humpback", "bowhead", "sperm_whale", "orca", "beluga", "narwhal", "dolphin"]
 
 	for id in S:
 		var s: Dictionary = S[id]
@@ -114,10 +144,30 @@ func _calibrate_realism() -> void:
 			s["school"] = int(schools[id])
 		if bleed_rates.has(id):
 			s["bleed"] = float(bleed_rates[id])
+		if id in electro_ids: s["electro"] = true
+		if id in nocturnal_ids: s["nocturnal"] = true
+		if id in dvm_ids: s["dvm"] = true
+		if id in burrow_ids: s["burrow"] = true
+		if id in scavenger_ids: s["scavenger"] = true
+		if id in venom_ids: s["venom"] = true
+		if id in ram_vent_ids: s["ram_vent"] = true
+		if id in whale_voice_ids: s["whale_voice"] = true
+		if id == "cleaner_wrasse": s["cleaner"] = true
+		if id == "remora": s["remora"] = true
+		if id == "flying_fish": s["glider"] = true
+		if id == "axolotl": s["regen"] = true
+
+		# Даём песню глубин великим китам, если у них ещё нет способности
+		if id in ["blue_whale", "humpback", "bowhead"] and String(s.ability) == "":
+			s["ability"] = "whale_song"
 
 		# Поведенческий архетип
 		if s.jelly:
 			s["behavior"] = "jelly"
+		elif s.cleaner:
+			s["behavior"] = "cleaner"
+		elif s.remora:
+			s["behavior"] = "remora"
 		elif s.bottom:
 			s["behavior"] = "bottom"
 		elif s.diet == "filter":
@@ -161,6 +211,22 @@ func _calibrate_realism() -> void:
 			var diet_txt: String = {"herb": "Травоядный и планктонный житель", "omni": "Всеядный обитатель",
 				"carn": "Хищный обитатель", "filter": "Мирный фильтратор планктона"}.get(s.diet, "Обитатель")
 			s.desc = "%s (%s)." % [diet_txt, habitat_text(s)]
+
+static func traits_text(s: Dictionary) -> String:
+	var tags: Array[String] = []
+	if bool(s.get("electro", false)): tags.append("Электросенсор")
+	if bool(s.get("burrow", false)): tags.append("Засада/Камуфляж")
+	if bool(s.get("nocturnal", false)): tags.append("Ночной")
+	if bool(s.get("dvm", false)): tags.append("Ночная миграция")
+	if bool(s.get("cleaner", false)): tags.append("Чистильщик")
+	if bool(s.get("remora", false)): tags.append("Симбионт")
+	if bool(s.get("glider", false)): tags.append("Парение")
+	if bool(s.get("venom", false)): tags.append("Яд")
+	if bool(s.get("regen", false)): tags.append("Регенерация")
+	if bool(s.get("whale_voice", false)): tags.append("Голос глубин")
+	if tags.is_empty():
+		return ""
+	return " • ".join(tags.slice(0, 3))
 
 static func format_length(meters: float) -> String:
 	if meters < 1.0:
@@ -539,3 +605,204 @@ func _define() -> void:
 	S["seahorse"] = {"name": "Морской конёк", "size": 22.0, "speed": 35.0, "hp": 8.0, "bite": 1.0, "upright": true,
 		"diet": "herb", "biomes": {R: 2, K: 2}, "depth": [40.0, 400.0], "aggr": 0.0,
 		"art": {"plan": "seahorse", "c1": Color("e8a030")}}
+
+	# ====================================================== НОВЫЕ 36 РЕАЛИСТИЧНЫХ ВИДОВ (v2.0 — ВСЕГО 110 ВИДОВ!)
+	# --- Пресные воды и болота (8)
+	S["dragonfly_nymph"] = {"name": "Личинка стрекозы", "size": 8.0, "speed": 58.0, "hp": 4.0, "bite": 2.0,
+		"fresh": true, "salt": false, "diet": "carn", "biomes": {F: 3, SW: 4}, "depth": [15.0, 260.0], "aggr": 0.35,
+		"desc": "Свирепая подводная личинка в зарослях озера и болот — гроза мальков и головастиков.",
+		"art": {"plan": "larva", "c1": Color("54683a")}}
+	S["axolotl"] = {"name": "Аксолотль", "tier": 2, "parents": ["fry"], "size": 24.0, "speed": 115.0, "hp": 36.0, "bite": 5.0,
+		"fresh": true, "salt": false, "maxd": 750.0, "diet": "omni", "ability": "camo", "biomes": {F: 3, SW: 3},
+		"depth": [40.0, 550.0], "aggr": 0.2,
+		"desc": "Нежная амфибия с перистыми жабрами. Обладает удивительной регенерацией тканей!",
+		"art": {"plan": "axolotl", "c1": Color("f4b8c8"), "c2": Color("ffe4ec"), "gill": Color("e8385a")}}
+	S["salmon"] = {"name": "Лосось", "tier": 3, "parents": ["stickleback", "perch"], "size": 65.0, "speed": 260.0, "hp": 68.0, "bite": 11.0,
+		"fresh": true, "salt": true, "cold": true, "maxd": 1100.0, "diet": "carn", "ability": "dash",
+		"biomes": {F: 2, E: 3, K: 2, O: 2, A: 2}, "depth": [20.0, 650.0], "school": 12, "aggr": 0.35,
+		"desc": "Неутомимый проходной путешественник: живёт в реках, океане и Арктике, высоко выпрыгивает из воды!",
+		"art": {"plan": "fish", "h": 0.22, "np": 0.65, "c1": Color("3a5e6c"), "c2": Color("e4e8ec"), "c3": Color("c85042"),
+			"pattern": "spots", "pc": Color("1e2c34"), "tail": "fork", "eye": 3.5}}
+	S["snapping_turtle"] = {"name": "Грифовая черепаха", "tier": 4, "parents": ["catfish", "axolotl"], "size": 100.0, "speed": 105.0, "hp": 250.0, "bite": 38.0,
+		"fresh": true, "salt": false, "maxd": 650.0, "air": 160.0, "diet": "carn", "ability": "power_bite",
+		"biomes": {SW: 3, F: 2}, "depth": [20.0, 380.0], "aggr": 0.72,
+		"desc": "Древний болотный засадчик с шипастым панцирем и розовой приманкой-червячком во рту.",
+		"art": {"plan": "turtle", "c1": Color("3d3826"), "c2": Color("6a6246"), "c3": Color("242014"), "snapping": true}}
+	S["electric_catfish"] = {"name": "Электрический сом", "size": 95.0, "speed": 130.0, "hp": 145.0, "bite": 16.0,
+		"fresh": true, "salt": false, "maxd": 950.0, "diet": "carn", "ability": "shock", "biomes": {SW: 3, F: 2},
+		"depth": [90.0, 650.0], "aggr": 0.6,
+		"desc": "Ночной донный хищник болот, оглушающий добычу электрическим разрядом до 350 вольт.",
+		"art": {"plan": "fish", "h": 0.22, "np": 0.35, "c1": Color("7a685e"), "c2": Color("d8c4b8"), "c3": Color("54423a"),
+			"dorsal": "none", "tail": "round", "barbels": 32.0, "pattern": "spots", "pc": Color("2a201c"), "eye": 2.4, "anal_long": true}}
+	S["goliath_tigerfish"] = {"name": "Голиаф-тигровая рыба", "tier": 4, "parents": ["piranha", "pike"], "size": 125.0, "speed": 290.0, "hp": 175.0, "bite": 42.0,
+		"fresh": true, "salt": false, "maxd": 900.0, "diet": "carn", "ability": "frenzy", "biomes": {SW: 2, F: 2},
+		"depth": [40.0, 600.0], "school": 4, "aggr": 0.92,
+		"desc": "Чудовище пресных рек с кинжальными зубами, способное вырывать куски даже у крокодилов!",
+		"art": {"plan": "fish", "h": 0.24, "np": 0.68, "c1": Color("5e747a"), "c2": Color("dce4e6"), "c3": Color("d24a2a"),
+			"tail": "fork", "mouth": "teeth", "pattern": "line", "pc": Color("2a3a40"), "eye": 3.2, "ec": Color("f0a020")}}
+	S["fresh_stingray"] = {"name": "Гигантский речной скат", "tier": 5, "parents": ["catfish", "sturgeon"], "size": 210.0, "speed": 185.0, "hp": 340.0, "bite": 32.0,
+		"fresh": true, "salt": true, "maxd": 1100.0, "diet": "carn", "ability": "venom_cloud", "biomes": {SW: 2, F: 1, E: 2},
+		"depth": [120.0, 800.0], "aggr": 0.45,
+		"desc": "Зарывается в речной ил и наносит ядовитый удар шипом хвоста. Ощущает сердцебиение жертв!",
+		"art": {"plan": "ray", "c1": Color("6c5c44"), "c2": Color("c8bca0"), "round_disc": true, "sting_tail": true}}
+	S["hippo"] = {"name": "Бегемот", "tier": 6, "parents": ["caiman", "saltcroc"], "size": 360.0, "speed": 210.0, "hp": 1150.0, "bite": 120.0,
+		"fresh": true, "salt": false, "maxd": 550.0, "air": 220.0, "diet": "omni", "ability": "fear",
+		"biomes": {SW: 2, F: 2}, "depth": [0.0, 260.0], "aggr": 0.85,
+		"desc": "Тяжеловесный хозяин рек и болот! Смертоносно защищает территорию чудовищными челюстями.",
+		"art": {"plan": "hippo", "c1": Color("5e5256"), "c2": Color("9a8286")}}
+
+	# --- Коралловый риф и эстуарий (9)
+	S["cleaner_wrasse"] = {"name": "Губан-чистильщик", "size": 14.0, "speed": 105.0, "hp": 8.0, "bite": 1.0,
+		"diet": "herb", "biomes": {R: 4}, "depth": [30.0, 320.0], "school": 4, "aggr": 0.0,
+		"desc": "Полезный рифовый симбионт! Подплыви и замедлись рядом — он очистит твои раны и остановит кровь.",
+		"art": {"plan": "fish", "h": 0.18, "np": 0.65, "c1": Color("2a82e8"), "c2": Color("f4f6fa"), "c3": Color("20b8f0"),
+			"pattern": "cleaner", "tail": "truncate", "dorsal": "long_low", "eye": 5.5}}
+	S["remora"] = {"name": "Рыба-прилипала", "size": 40.0, "speed": 220.0, "hp": 32.0, "bite": 5.0,
+		"diet": "omni", "biomes": {R: 2, O: 3, K: 1}, "depth": [20.0, 650.0], "school": 3, "aggr": 0.05,
+		"desc": "Сопровождает гигантских акул, мант и китов, присасываясь рядом и собирая объедки охоты.",
+		"art": {"plan": "fish", "h": 0.15, "np": 0.72, "c1": Color("3a4048"), "c2": Color("9ca6b0"), "c3": Color("4a525c"),
+			"remora": true, "tail": "fork", "dorsal": "long_low", "eye": 3.5}}
+	S["lionfish"] = {"name": "Крылатка-зебра", "tier": 3, "parents": ["stickleback"], "size": 36.0, "speed": 115.0, "hp": 52.0, "bite": 12.0,
+		"salt": true, "maxd": 480.0, "diet": "carn", "ability": "venom_cloud", "biomes": {R: 4},
+		"depth": [30.0, 380.0], "aggr": 0.52,
+		"desc": "Роскошная, но крайне ядовитая хищница рифов. Её веер игл отпугивает даже крупных врагов.",
+		"art": {"plan": "fish", "h": 0.34, "np": 0.45, "c1": Color("b82c24"), "c2": Color("f4ead6"), "c3": Color("c83428"),
+			"dorsal": "lion", "pattern": "zebra", "pc": Color("481412"), "tail": "round", "eye": 4.8}}
+	S["stonefish"] = {"name": "Рыба-камень", "size": 35.0, "speed": 70.0, "hp": 68.0, "bite": 24.0,
+		"salt": true, "maxd": 450.0, "diet": "carn", "ability": "camo", "biomes": {R: 3, E: 1},
+		"depth": [80.0, 400.0], "aggr": 0.65, "sting": 18.0,
+		"desc": "Самая ядовитая рыба планеты! Неотличима от кораллового камня на дне — атакует за долю секунды.",
+		"art": {"plan": "fish", "h": 0.46, "np": 0.32, "c1": Color("585042"), "c2": Color("827862"), "c3": Color("6a5e4a"),
+			"dorsal": "spiny", "pattern": "mottle", "pc": Color("2a261e"), "mouth": "big", "tail": "round", "eye": 3.2}}
+	S["mantis_shrimp"] = {"name": "Рак-богомол", "tier": 3, "parents": ["stickleback"], "size": 24.0, "speed": 145.0, "hp": 58.0, "bite": 22.0,
+		"salt": true, "maxd": 550.0, "diet": "carn", "ability": "sonic_punch", "biomes": {R: 4},
+		"depth": [50.0, 380.0], "aggr": 0.78,
+		"desc": "Боксёр рифов в радужной броне! Удар его клешни создаёт кавитационную вспышку, дробящую панцири.",
+		"art": {"plan": "shrimp", "c1": Color("1e9c78"), "mantis": true}}
+	S["eagle_ray"] = {"name": "Пятнистый орляк", "size": 180.0, "speed": 235.0, "hp": 210.0, "bite": 16.0,
+		"salt": true, "maxd": 750.0, "diet": "omni", "ability": "dash", "biomes": {R: 1, O: 1},
+		"depth": [20.0, 480.0], "school": 3, "aggr": 0.15,
+		"desc": "Элегантный пятнистый скат, парящий стаями над рифами с длинным ядовитым хвостом-хлыстом.",
+		"art": {"plan": "ray", "c1": Color("1c2840"), "c2": Color("edf2f8"), "spotted": true, "sting_tail": true}}
+	S["sawfish"] = {"name": "Рыба-пила", "tier": 5, "parents": ["sturgeon", "barracuda"], "size": 320.0, "speed": 310.0, "hp": 430.0, "bite": 62.0,
+		"fresh": true, "salt": true, "maxd": 900.0, "diet": "carn", "ability": "tail_slap", "biomes": {E: 3, R: 2, SW: 1},
+		"depth": [40.0, 580.0], "aggr": 0.72,
+		"desc": "Огромный скат с полутораметровой зубчатой пилой! Чувствует электросигналы рыб в мути эстуария.",
+		"art": {"plan": "shark", "h": 0.14, "c1": Color("746a52"), "c2": Color("dcd6c2"), "c3": Color("645a44"), "saw": 36.0, "eye": 2.0}}
+	S["sea_snake"] = {"name": "Морская змея", "size": 110.0, "speed": 175.0, "hp": 72.0, "bite": 24.0,
+		"salt": true, "maxd": 480.0, "air": 160.0, "diet": "carn", "ability": "venom_cloud", "biomes": {R: 3, E: 1},
+		"depth": [0.0, 320.0], "aggr": 0.55,
+		"desc": "Полосатая ядовитая рептилия коралловых рифов с плоским хвостовым веслом.",
+		"art": {"plan": "eel", "h": 0.065, "c1": Color("dce4ea"), "c2": Color("f4f6f8"), "c3": Color("90a0aa"), "sea_snake": true, "eye": 2.6}}
+	S["marine_iguana"] = {"name": "Морская игуана", "size": 85.0, "speed": 145.0, "hp": 92.0, "bite": 10.0,
+		"salt": true, "maxd": 350.0, "air": 180.0, "diet": "herb", "biomes": {R: 2, K: 2},
+		"depth": [0.0, 220.0], "aggr": 0.1,
+		"desc": "Уникальная ящерица прибрежных скал, ныряющая в волны за морскими водорослями.",
+		"art": {"plan": "croc", "c1": Color("2a2e2c"), "c2": Color("545850"), "c3": Color("6c7066"), "iguana": true}}
+
+	# --- Лес ламинарии и открытый Тихий океан (9)
+	S["flying_fish"] = {"name": "Летучая рыба", "size": 28.0, "speed": 225.0, "hp": 14.0, "bite": 2.0,
+		"salt": true, "maxd": 350.0, "diet": "herb", "ability": "dash", "biomes": {O: 4, R: 2},
+		"depth": [12.0, 220.0], "school": 16, "aggr": 0.0,
+		"desc": "Спасаясь от хищников, выпрыгивает из волн и парит над океаном на широких плавниках-крыльях!",
+		"art": {"plan": "fish", "h": 0.17, "np": 0.72, "c1": Color("245896"), "c2": Color("eef6fc"), "c3": Color("5ca0d6"),
+			"wings": true, "tail": "fork", "eye": 4.8}}
+	S["flounder"] = {"name": "Камбала", "size": 45.0, "speed": 115.0, "hp": 42.0, "bite": 8.0,
+		"salt": true, "cold": true, "maxd": 1200.0, "diet": "carn", "ability": "camo", "biomes": {E: 3, K: 3, A: 2},
+		"depth": [120.0, 950.0], "aggr": 0.35,
+		"desc": "Мастер донного камуфляжа с двумя глазами на одной стороне. Замирает в песке перед броском.",
+		"art": {"plan": "flatfish", "c1": Color("7a684c"), "c2": Color("9e8c6a"), "pc": Color("3c3222")}}
+	S["sea_otter"] = {"name": "Калан", "tier": 4, "parents": ["cod", "salmon"], "size": 100.0, "speed": 215.0, "hp": 145.0, "bite": 20.0,
+		"salt": true, "cold": true, "maxd": 420.0, "air": 160.0, "diet": "carn", "ability": "dash", "biomes": {K: 4, A: 1},
+		"depth": [0.0, 280.0], "school": 3, "aggr": 0.4,
+		"desc": "Пушистый умный зверь лесов ламинарии! Разбивает панцири крабов и не боится холодной воды.",
+		"art": {"plan": "seal", "c1": Color("583c2a"), "c2": Color("9e846c"), "otter": true}}
+	S["manatee"] = {"name": "Ламантин", "size": 240.0, "speed": 125.0, "hp": 420.0, "bite": 8.0,
+		"fresh": true, "salt": true, "maxd": 350.0, "air": 260.0, "diet": "herb", "biomes": {E: 3, R: 2, SW: 1},
+		"depth": [0.0, 240.0], "aggr": 0.0,
+		"desc": "Добродушная морская корова эстуариев и лагун. Мирно пасётся в зарослях водорослей.",
+		"art": {"plan": "seal", "c1": Color("6a7074"), "c2": Color("8e9498"), "manatee": true}}
+	S["mahi_mahi"] = {"name": "Махи-махи", "size": 115.0, "speed": 370.0, "hp": 118.0, "bite": 20.0,
+		"salt": true, "maxd": 550.0, "diet": "carn", "ability": "dash", "biomes": {O: 3, R: 2},
+		"depth": [15.0, 320.0], "school": 8, "aggr": 0.65,
+		"desc": "Молниеносный золотисто-изумрудный охотник за летучими рыбами и сардинами в верхних слоях океана.",
+		"art": {"plan": "fish", "h": 0.25, "np": 0.24, "c1": Color("1e8e68"), "c2": Color("f4cc28"), "c3": Color("2468c8"),
+			"dorsal": "long_low", "tail": "fork", "pattern": "spots", "pc": Color("1c4890"), "eye": 3.8}}
+	S["sailfish"] = {"name": "Парусник", "tier": 5, "parents": ["swordfish", "tuna"], "size": 230.0, "speed": 490.0, "hp": 265.0, "bite": 42.0,
+		"salt": true, "maxd": 900.0, "diet": "carn", "ability": "dash", "biomes": {O: 3, R: 1},
+		"depth": [20.0, 550.0], "school": 3, "aggr": 0.72,
+		"desc": "Абсолютный рекордсмен скорости океана (до 110 км/ч)! Раскрывает огромный синий парус при охоте.",
+		"art": {"plan": "fish", "h": 0.16, "np": 0.78, "c1": Color("18387c"), "c2": Color("e2ecf4"), "c3": Color("1e54c8"),
+			"tail": "lunate", "dorsal": "sail_huge", "sword": 48.0, "pattern": "bars", "pc": Color("48a4f0"), "eye": 3.2}}
+	S["thresher_shark"] = {"name": "Лисья акула", "tier": 5, "parents": ["tuna", "swordfish"], "size": 300.0, "speed": 410.0, "hp": 380.0, "bite": 46.0,
+		"salt": true, "maxd": 1400.0, "diet": "carn", "ability": "tail_slap", "biomes": {O: 3, K: 1},
+		"depth": [40.0, 950.0], "aggr": 0.7,
+		"desc": "Вооружена гигантским хвостом-хлыстом длиной с собственное тело! Оглушает им целые косяки рыб.",
+		"art": {"plan": "shark", "h": 0.18, "c1": Color("3a526e"), "c2": Color("edf2f6"), "c3": Color("2a3c52"), "whip_tail": true, "eye": 2.8}}
+	S["whale_shark"] = {"name": "Китовая акула", "tier": 6, "parents": ["manta", "hammerhead"], "size": 620.0, "speed": 215.0, "hp": 1550.0, "bite": 18.0,
+		"salt": true, "maxd": 2200.0, "diet": "filter", "ability": "sonar", "biomes": {O: 2, R: 1},
+		"depth": [20.0, 1200.0], "aggr": 0.0,
+		"desc": "Самая крупная рыба на Земле (до 13.5 м)! Безобидный пятнистый гигант-фильтратор планктона и криля.",
+		"art": {"plan": "shark", "h": 0.24, "np": 0.35, "c1": Color("2a3a4a"), "c2": Color("e6eaee"), "c3": Color("22303e"), "whale_shark": true, "eye": 1.6}}
+	S["man_o_war"] = {"name": "Португальский кораблик", "size": 48.0, "speed": 22.0, "hp": 14.0, "bite": 0.0,
+		"jelly": true, "upright": true, "sting": 16.0, "diet": "herb", "biomes": {O: 3, R: 1},
+		"depth": [18.0, 130.0], "aggr": 0.0, "glow": Color(0.55, 0.45, 1.0, 0.55),
+		"desc": "Колониальная сифонофора с воздушным парусом на волнах и смертельно жгучими щупальцами.",
+		"art": {"plan": "man_o_war", "c1": Color(0.45, 0.62, 0.98, 0.72), "c2": Color(0.48, 0.25, 0.86, 0.75)}}
+
+	# --- Сумеречная зона и Марианская впадина (8)
+	S["nautilus"] = {"name": "Наутилус", "size": 22.0, "speed": 75.0, "hp": 45.0, "bite": 6.0,
+		"salt": true, "maxd": 2600.0, "diet": "omni", "ability": "shell", "biomes": {R: 1, O: 2, T: 2},
+		"depth": [400.0, 1800.0], "school": 4, "aggr": 0.1,
+		"desc": "Живое ископаемое возрастом 500 миллионов лет! Ночью поднимается из глубин к рифам.",
+		"art": {"plan": "nautilus", "c1": Color("efe4d2"), "c2": Color("9a4224")}}
+	S["barreleye"] = {"name": "Бочкоглаз", "size": 16.0, "speed": 65.0, "hp": 14.0, "bite": 3.0,
+		"salt": true, "maxd": 4800.0, "diet": "carn", "biomes": {O: 2, T: 3},
+		"depth": [850.0, 3200.0], "aggr": 0.1, "glow": Color(0.25, 1.0, 0.45, 0.72),
+		"desc": "Удивительная глубоководная рыба с полностью прозрачной головой и светящимися зелёными глазами.",
+		"art": {"plan": "fish", "h": 0.26, "np": 0.35, "c1": Color("2a2832"), "c2": Color("484456"), "c3": Color("585468"),
+			"barreleye": true, "tail": "fork", "dorsal": "single"}}
+	S["viperfish"] = {"name": "Рыба-гадюка", "size": 36.0, "speed": 155.0, "hp": 42.0, "bite": 24.0,
+		"salt": true, "maxd": 7500.0, "diet": "carn", "ability": "lure", "biomes": {T: 4, O: 2},
+		"depth": [1100.0, 5200.0], "aggr": 0.78, "glow": Color(0.28, 0.95, 1.0, 0.85),
+		"desc": "Кошмар сумеречной зоны с прозрачными клыками-иглами. Ночью мигрирует ближе к поверхности!",
+		"art": {"plan": "fish", "h": 0.14, "np": 0.32, "c1": Color("1a2230"), "c2": Color("324258"), "c3": Color("243448"),
+			"mouth": "viper", "pattern": "photophores", "pc": Color(0.35, 0.95, 1.0), "tail": "fork", "dorsal": "sail_small", "eye": 4.2}}
+	S["goblin_shark"] = {"name": "Акула-домовой", "tier": 5, "parents": ["angler", "reef_shark"], "size": 280.0, "speed": 225.0, "hp": 420.0, "bite": 72.0,
+		"salt": true, "cold": true, "maxd": 6200.0, "diet": "carn", "ability": "power_bite", "biomes": {T: 3, O: 2},
+		"depth": [1200.0, 4800.0], "aggr": 0.78,
+		"desc": "Редчайшая глубоководная акула с полупрозрачной розовой кожей и молниеносно выдвигающимися челюстями!",
+		"art": {"plan": "shark", "h": 0.17, "c1": Color("be7882"), "c2": Color("e2b2b8"), "c3": Color("925864"), "goblin": true, "small_fins": true, "eye": 1.8}}
+	S["frilled_shark"] = {"name": "Плащеносная акула", "size": 160.0, "speed": 170.0, "hp": 210.0, "bite": 36.0,
+		"salt": true, "cold": true, "maxd": 4800.0, "diet": "carn", "ability": "dash", "biomes": {T: 3, O: 1},
+		"depth": [1000.0, 3600.0], "aggr": 0.65,
+		"desc": "Змеевидное живое ископаемое глубин с шестью бахромчатыми жабрами и 300 игольчатыми зубами.",
+		"art": {"plan": "eel", "h": 0.085, "c1": Color("3c3234"), "c2": Color("6a5c5e"), "c3": Color("483c3e"), "frilled": true, "mouth": "teeth", "eye": 2.4}}
+	S["giant_isopod"] = {"name": "Гигантский изопод", "size": 32.0, "speed": 58.0, "hp": 65.0, "bite": 9.0,
+		"salt": true, "cold": true, "bottom": true, "maxd": 12600.0, "diet": "omni", "ability": "shell",
+		"biomes": {T: 4, O: 2}, "depth": [1600.0, 11800.0], "aggr": 0.15,
+		"desc": "Бронированный донный падальщик глубин и Марианской впадины. Сбегается к затонувшим тушам!",
+		"art": {"plan": "shrimp", "c1": Color("c4b4a4"), "isopod": true}}
+	S["yeti_crab"] = {"name": "Краб-йети", "size": 20.0, "speed": 46.0, "hp": 30.0, "bite": 6.0,
+		"salt": true, "cold": true, "bottom": true, "upright": true, "maxd": 12600.0, "diet": "omni",
+		"biomes": {T: 4}, "depth": [7200.0, 12100.0], "aggr": 0.1,
+		"desc": "Белый слепой краб чёрных курильщиков! Выращивает питательных бактерий на своих мохнатых клешнях.",
+		"art": {"plan": "crab", "c1": Color("eae6dc"), "yeti": true}}
+	S["magnapinna"] = {"name": "Кальмар Магнапинна", "size": 340.0, "speed": 115.0, "hp": 310.0, "bite": 34.0,
+		"salt": true, "cold": true, "maxd": 12600.0, "diet": "carn", "ability": "ink", "biomes": {T: 3},
+		"depth": [4500.0, 11900.0], "aggr": 0.45, "glow": Color(0.55, 0.72, 1.0, 0.8),
+		"desc": "Призрачный великан хадальной бездны с гигантскими «ушами» и немыслимо длинными локтевыми нитями.",
+		"art": {"plan": "squid", "c1": Color("827a96"), "c2": Color("d4cee6"), "c3": Color("58506e"), "magnapinna": true}}
+
+	# --- Ледяной океан (2)
+	S["leopard_seal"] = {"name": "Морской леопард", "tier": 5, "parents": ["seal", "penguin"], "size": 250.0, "speed": 370.0, "hp": 410.0, "bite": 62.0,
+		"salt": true, "cold": true, "maxd": 950.0, "air": 320.0, "diet": "carn", "ability": "frenzy", "biomes": {A: 3},
+		"depth": [0.0, 580.0], "aggr": 0.9,
+		"desc": "Свирепый пятнистый хищник полярных льдов с рептильной головой. Гроза пингвинов и тюленей!",
+		"art": {"plan": "seal", "c1": Color("4c545c"), "c2": Color("c6ccd0"), "pc": Color("1e2228"), "leopard": true}}
+	S["walrus"] = {"name": "Морж", "tier": 5, "parents": ["seal", "sturgeon"], "size": 270.0, "speed": 230.0, "hp": 680.0, "bite": 58.0,
+		"salt": true, "cold": true, "maxd": 850.0, "air": 360.0, "diet": "omni", "ability": "fear", "biomes": {A: 3},
+		"depth": [0.0, 480.0], "school": 4, "aggr": 0.45,
+		"desc": "Толстокожий арктический исполин с метровыми бивнями. Легко выдерживает удары и ледяной холод!",
+		"art": {"plan": "seal", "c1": Color("6c5244"), "c2": Color("8c7060"), "walrus": true}}
+

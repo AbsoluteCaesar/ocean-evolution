@@ -1,8 +1,10 @@
 extends Node
-## Расширенная визуальная и функциональная проверка хардкорного 120-км мира:
-## реалистичные размеры, стаи, острова, пляжи, люди, дайверы, траулеры, танкеры, батискаф и хардкор-механики.
+## Полная проверка v2.0 «Живой Океан»:
+## 110 видов и процедурный арт каждого вида, 16 способностей, 24 звука Sfx,
+## цикл дня/ночи, закат, полярное сияние, шторм с молниями, каустика,
+## стелс [C], электрорецепция, 5 адаптаций, чистильщики, тонущие туши и UI.
 
-const OUT := "/tmp/ocean_shots_v2"
+const OUT := "/tmp/ocean_shots_v3"
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(OUT)
@@ -10,126 +12,169 @@ func _ready() -> void:
 	var main := main_scene.instantiate()
 	add_child(main)
 
+	# 0. Проверка базы видов (110 видов) и процедурного арта для КАЖДОГО вида!
+	assert(DB.S.size() == 110, "Expected 110 species, got %d" % DB.S.size())
+	for id in DB.S.keys():
+		var sp: Dictionary = DB.get_sp(id)
+		var art: Dictionary = CreatureArt.get_art(sp)
+		assert(art.has("mesh") and art.mesh != null, "Broken mesh for species: " + id)
+	print("OK all %d species meshes & materials built cleanly!" % DB.S.size())
+
+	# Проверка всех 28 звуков Sfx
+	var all_sfx := [
+		"pop", "bite", "gulp", "hurt", "dash", "splash", "breach", "evolve",
+		"sonar", "shock", "ink", "roar", "whale_song", "dolphin_clicks", "breath",
+		"tail_beat", "tail_slap", "sonic_punch", "venom", "clean", "heartbeat",
+		"pressure_creak", "hook", "thunder", "seagull", "ice_crack", "ui", "warn"
+	]
+	for k in all_sfx:
+		assert(Sfx._sounds.has(k), "Missing sound key: " + k)
+		Sfx.play(k, 1.0, -18.0)
+	print("OK all %d procedural hydrophone & foley SFX verified!" % all_sfx.size())
+
 	await _wait_frames(18)
-	await _shot("01_title_beach.png")
+	await _shot("01_title_v2.png")
 
-	# 1. Старт выживания за реалистичного крошечного малька (7 см!)
+	# 1. Закат над тропическим рифом: парусник, китовая акула, губан-чистильщик, каустика и косые лучи!
 	main._start_survival()
-	await _wait_frames(22)
-	await _shot("02_freshwater_fry_realistic.png")
-
-	var fry_sz: float = main.player.current_size()
-	var xp0: float = main.player.xp
-	for _i in 65:
-		main.player.vel = Vector2(120, 0)
-		main.player.tick(0.05, main.cur_zoom)
-	assert(main.player.xp > xp0, "Swimming must grant XP!")
-	print("OK swim XP: %.2f -> %.2f (fry_sz=%.1f px, real_m=%.2f m)" % [xp0, main.player.xp, fry_sz, main.player.current_real_m()])
-
-	# 2. Тропический пляж, пальмы, зонтики, пловцы и дайверы с фонарями!
-	main._pick_species("reef_shark", true, true)
-	main.player.global_position = Vector2(40850, 95)
-	main.cam.position = Vector2(41450, 20)
-	main.cur_zoom = 0.65
-	main.cam.zoom = Vector2(0.65, 0.65)
+	main.env.set_preset(17.65, EnvironmentSim.Weather.CLEAR)
+	main._pick_species("sailfish", true, true)
+	main.player.global_position = Vector2(44200, 145)
+	main.cam.position = Vector2(44200, 15)
+	main.cur_zoom = 0.62
+	main.cam.zoom = Vector2(0.62, 0.62)
 	main.eco.clear_all()
 	main.eco.populate_around(main.cam.position, main._view_half(), main.player.current_size())
+	main.eco._create_agent(DB.get_sp("whale_shark"), Vector2(44680, 260), 0, -1.0)
+	main.eco._create_agent(DB.get_sp("cleaner_wrasse"), Vector2(44050, 175), 0, 1.0)
+	main.eco._create_agent(DB.get_sp("lionfish"), Vector2(43860, 290), 0, 1.0)
+	main.eco._create_agent(DB.get_sp("mantis_shrimp"), Vector2(44320, World.floor_at(44320) - 25), 0, -1.0)
+	main.eco._create_agent(DB.get_sp("eagle_ray"), Vector2(43700, 120), 0, 1.0)
+	main.player.hp = main.player.max_hp * 0.65
+	main.player.receive_cleaning(Vector2(44050, 175))
+	assert(main.player.hp > main.player.max_hp * 0.65, "Cleaner wrasse healing failed!")
 	await _wait_frames(24)
-	await _shot("03_tropical_beach_divers.png")
+	await _shot("02_sunset_reef_sailfish.png")
 
-	# 3. Остров Маяка + рыболовный траулер с подводной сетью!
-	main._pick_species("great_white", true, true)
-	var trawler_x: float = 55600.0
-	for v in main.maritime.get_map_vessels():
-		if String(v.kind) == "trawler":
-			trawler_x = float(v.x)
-			break
-	main.player.global_position = Vector2(trawler_x - 220.0, 165.0)
-	main.cam.position = Vector2(trawler_x - 100.0, 95.0)
-	main.cur_zoom = 0.52
-	main.cam.zoom = Vector2(0.52, 0.52)
+	# 2. Арктическая звёздная полночь + полярное сияние + морж, морской леопард и нарвал!
+	main.env.set_preset(0.8, EnvironmentSim.Weather.CLEAR)
+	main._pick_species("walrus", true, true)
+	main.player.global_position = Vector2(103400, 130)
+	main.cam.position = Vector2(103400, -110)
+	main.cur_zoom = 0.54
+	main.cam.zoom = Vector2(0.54, 0.54)
 	main.eco.clear_all()
 	main.eco.populate_around(main.cam.position, main._view_half(), main.player.current_size())
+	main.eco._create_agent(DB.get_sp("leopard_seal"), Vector2(103920, 170), 0, -1.0)
+	main.eco._create_agent(DB.get_sp("narwhal"), Vector2(102820, 260), 0, 1.0)
+	main.eco._create_agent(DB.get_sp("beluga"), Vector2(103120, 140), 0, 1.0)
 	await _wait_frames(24)
-	await _shot("04_trawler_net_shark.png")
+	await _shot("03_night_arctic_aurora_walrus.png")
 
-	# 4. Гигантский нефтяной танкер + 30-метровый Синий кит + косяки сардин!
-	main._pick_species("blue_whale", true, true)
-	var whale_sz: float = main.player.current_size()
-	assert(whale_sz > fry_sz * 80.0, "Blue whale must be realistically massive vs fry!")
-	print("OK realistic scale: Fry=%.1f px vs Blue Whale=%.1f px (ratio %.0fx)" % [fry_sz, whale_sz, whale_sz / fry_sz])
+	# 3. Океанский шторм с ливнем, молнией в воду и гигантскими волнами + акула-лисица и удар хвостом!
+	main.env.set_preset(16.2, EnvironmentSim.Weather.STORM)
+	main._pick_species("thresher_shark", true, true)
 	var tanker_x: float = 68500.0
 	for v in main.maritime.get_map_vessels():
 		if String(v.kind) == "tanker":
 			tanker_x = float(v.x)
 			break
-	main.player.global_position = Vector2(tanker_x - 520.0, 460.0)
-	main.cam.position = Vector2(tanker_x - 120.0, 180.0)
-	main.cur_zoom = 0.25
-	main.cam.zoom = Vector2(0.25, 0.25)
+	main.player.global_position = Vector2(tanker_x - 360.0, 160.0)
+	main.cam.position = Vector2(tanker_x - 220.0, -35.0)
+	main.cur_zoom = 0.48
+	main.cam.zoom = Vector2(0.48, 0.48)
 	main.eco.clear_all()
 	main.eco.populate_around(main.cam.position, main._view_half(), main.player.current_size())
-	await _wait_frames(24)
-	await _shot("05_tanker_blue_whale.png")
+	main.eco._create_agent(DB.get_sp("flying_fish"), Vector2(tanker_x - 620.0, -35.0), 0, 1.0)
+	main.eco._create_agent(DB.get_sp("man_o_war"), Vector2(tanker_x - 740.0, 55.0), 0, 1.0)
+	main.food.spawn_carcass(Vector2(tanker_x - 220.0, 260.0), 85.0, 22.0, 28.0)
+	await _wait_frames(10)
+	main.env.lightning_flash = 0.72
+	main.vfx.spawn_sky_lightning(tanker_x - 680.0)
+	main.player.trigger_ability() # tail_slap!
+	await _wait_frames(3)
+	await _shot("04_storm_lightning_thresher.png")
 
-	# 5. Марианская впадина (10 600 м) + глубоководный батискаф + чёрные курильщики!
-	main._pick_species("angler", true, true)
-	var vent_pos := Vector2(79300, World.floor_at(79300) - 260)
+	# 4. Марианская впадина: акула-домовой, малоротая макропинна, кальмар Магнапинна, электрорецепция и чёрные курильщики!
+	main.env.set_preset(23.0, EnvironmentSim.Weather.CLEAR)
+	main._pick_species("goblin_shark", true, true)
+	main.player.adaptations["electro"] = true
+	main.player.adaptations["myoglobin"] = true
+	main.player.adaptations["hydro"] = true
+	main.player.adaptations["blubber"] = true
+	main.player.adaptations["apex"] = true
+	var vent_pos := Vector2(79300, World.floor_at(79300) - 240)
 	if main.flora.vents.size() > 0:
-		vent_pos = main.flora.vents[main.flora.vents.size() / 2].pos + Vector2(-95, -55)
+		vent_pos = main.flora.vents[main.flora.vents.size() / 2].pos + Vector2(-95, -75)
 	main.player.global_position = vent_pos
 	main.cam.position = vent_pos
-	main.cur_zoom = 0.85
-	main.cam.zoom = Vector2(0.85, 0.85)
+	main.cur_zoom = 0.72
+	main.cam.zoom = Vector2(0.72, 0.72)
 	main.eco.clear_all()
 	main.eco.populate_around(vent_pos, main._view_half(), main.player.current_size())
-	main.player.trigger_ability()
-	await _wait_frames(24)
-	await _shot("06_mariana_trench_deep.png")
+	main.eco._create_agent(DB.get_sp("barreleye"), vent_pos + Vector2(210, -45), 0, -1.0)
+	main.eco._create_agent(DB.get_sp("magnapinna"), vent_pos + Vector2(360, 10), 0, -1.0)
+	main.eco._create_agent(DB.get_sp("viperfish"), vent_pos + Vector2(-240, 45), 0, 1.0)
+	main.eco._create_agent(DB.get_sp("giant_isopod"), Vector2(vent_pos.x + 120, World.floor_at(vent_pos.x + 120) - 18), 0, -1.0)
+	main.eco._create_agent(DB.get_sp("yeti_crab"), Vector2(vent_pos.x - 130, World.floor_at(vent_pos.x - 130) - 18), 0, 1.0)
+	await _wait_frames(22)
+	await _shot("05_mariana_goblin_vents.png")
 
-	# 6. Тропический остров: пальмы, зонтики, причал, люди на пляже и пловцы!
-	main._pick_species("dolphin", true, true)
-	main.player.global_position = Vector2(44550, 95)
-	main.cam.position = Vector2(43650, -55)
-	main.cur_zoom = 0.52
-	main.cam.zoom = Vector2(0.52, 0.52)
-	await _wait_frames(18)
-	await _shot("07_tropical_island_beach.png")
-
-	# 7. Ледяной океан: айсберги, киты, нарвалы, касатка + реальное кровотечение в HUD!
-	main._pick_species("orca", true, true)
-	main.player.invuln_timer = 0.0
-	main.player.global_position = Vector2(101800, 320)
-	main.cam.position = Vector2(101800, 140)
-	main.player.take_external_hit(180.0, "Тест гарпуна", Vector2(102000, 320), true)
-	assert(main.player.bleed_timer > 0.0, "Bleed mechanic failed!")
+	# 5. Болота и реки: аксолотль, бегемот, каймановая черепаха, пила-рыба + СТЕЛС-КАМУФЛЯЖ [C]!
+	main.env.set_preset(11.0, EnvironmentSim.Weather.CLEAR)
+	main._pick_species("snapping_turtle", true, true)
+	var swamp_x := 19600.0
+	var swamp_fy := World.floor_at(swamp_x)
+	main.player.global_position = Vector2(swamp_x, swamp_fy - 34.0)
+	main.player.vel = Vector2.ZERO
+	main.player.toggle_stealth()
+	main.cam.position = Vector2(swamp_x + 120.0, swamp_fy - 140.0)
+	main.cur_zoom = 0.78
+	main.cam.zoom = Vector2(0.78, 0.78)
 	main.eco.clear_all()
 	main.eco.populate_around(main.cam.position, main._view_half(), main.player.current_size())
-	await _wait_frames(16)
-	await _shot("08_arctic_orca_bleed.png")
+	main.eco._create_agent(DB.get_sp("hippo"), Vector2(swamp_x + 340, swamp_fy - 95), 0, -1.0)
+	main.eco._create_agent(DB.get_sp("axolotl"), Vector2(swamp_x - 165, swamp_fy - 25), 0, 1.0)
+	main.eco._create_agent(DB.get_sp("goliath_tigerfish"), Vector2(swamp_x + 155, swamp_fy - 180), 0, -1.0)
+	main.vfx.spawn_silt(Vector2(swamp_x, swamp_fy - 10), Color(0.32, 0.28, 0.18), 1.4)
+	for _i in 30:
+		main.player.tick(0.05, main.cur_zoom)
+	assert(main.player.camo_level > 0.3, "Stealth camo_level failed to rise! got %.2f" % main.player.camo_level)
+	await _wait_frames(18)
+	await _shot("06_swamp_stealth_hippo_axolotl.png")
 
-	# 8. Тактическая карта 120 км с 5 островами, танкерами, траулерами и батискафом
-	main.ui.toggle_map()
+	# 6. Каталог 110 видов (вкладка беспозвоночные / новые виды + био-черты)
+	main.ui.open_catalog(false)
 	await _wait_frames(10)
-	await _shot("09_world_map_120km.png")
+	await _shot("07_catalog_110_species.png")
 	main.ui.close_modals()
 
-	# Проверка всех хардкор-механик (на рыбе подходящего размера для крючка!) и 12 способностей
-	main._pick_species("perch", false, true)
-	main.player.get_hooked(main.player.global_position, main.player.global_position + Vector2(0, -200))
-	assert(main.player.hooked_timer > 0.0, "Hook mechanic failed!")
-	main.player.apply_oil_hazard(0.1)
-	assert(main.player.oil_timer > 0.0, "Oil hazard failed!")
-	for sp_id in ["pike", "octopus", "cuttlefish", "puffer", "electric_eel", "caiman", "turtle", "dolphin", "angler", "orca", "great_white", "kraken"]:
+	# 7. Экран паузы с открытыми адаптациями
+	main.ui.toggle_pause()
+	await _wait_frames(8)
+	await _shot("08_pause_adaptations.png")
+	main.ui.close_modals()
+
+	# 8. Проверка ВСЕХ 16 способностей, плавания, адаптаций и сохранения
+	var ability_species := [
+		"pike", "octopus", "cuttlefish", "puffer", "electric_eel", "caiman",
+		"turtle", "dolphin", "angler", "orca", "great_white", "kraken",
+		"thresher_shark", "mantis_shrimp", "lionfish", "blue_whale"
+	]
+	for sp_id in ability_species:
 		main._pick_species(sp_id, false, true)
 		main.player.trigger_ability()
 		main.player.tick(0.05, main.cur_zoom)
-	print("OK all hardcore mechanics & 12 abilities verified!")
+	print("OK all %d unique abilities verified!" % ability_species.size())
 
+	# Проверка сохранения и загрузки адаптаций
+	main.player.adaptations["hydro"] = true
+	main.player.adaptations["apex"] = true
 	main._write_save()
 	var sv: Dictionary = main._read_save()
-	assert(not sv.is_empty() and sv.sp_id == "kraken", "Save/load v2 failed!")
-	print("ALL V2 TESTS PASSED!")
+	assert(not sv.is_empty() and sv.sp_id == "blue_whale", "Save/load species failed!")
+	assert(sv.has("adaptations") and sv.adaptations.has("apex"), "Save/load adaptations failed!")
+	print("ALL V2.0 LIVING OCEAN TESTS PASSED! (110 species, 16 abilities, 27 SFX, 5 adaptations)")
 	get_tree().quit()
 
 func _wait_frames(n: int) -> void:

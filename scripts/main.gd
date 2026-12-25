@@ -1,9 +1,11 @@
 extends Node2D
-## Главный контроллер игры (120 км x 11 км, хардкорное выживание, острова, люди, дайверы, траулеры и танкеры).
+## Главный контроллер игры v2.0 (120 км x 11 км, 110 видов, цикл дня/ночи и погоды,
+## подводная акустика, хардкорное выживание, острова, люди, дайверы, траулеры и танкеры).
 
 const SAVE_PATH := "user://ocean_save_v2.json"
 const WORLD_SEED := 4207
 
+var env: EnvironmentSim
 var world: World
 var flora: Flora
 var food: FoodSystem
@@ -26,13 +28,15 @@ var zoom_mult: float = 1.0
 var cur_zoom: float = 1.0
 var title_cam_x: float = 40800.0
 var _autosave_timer: float = 0.0
+var _mat_caustic_cd: float = 0.0
 var _rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
 	_rng.seed = WORLD_SEED
 	World.generate(WORLD_SEED)
+	env = EnvironmentSim.new()
 
-	# 1. Фон (небо, вода, лучи, силуэты)
+	# 1. Фон (небо, солнце, луна, звёзды, сияние, вода, лучи, 3 слоя параллакса)
 	var bg_layer := CanvasLayer.new()
 	bg_layer.layer = -10
 	add_child(bg_layer)
@@ -74,6 +78,12 @@ func _ready() -> void:
 	vfx = VFX.new()
 	add_child(vfx)
 
+	env.lightning_struck.connect(func(wx: float):
+		if vfx != null:
+			vfx.spawn_sky_lightning(wx))
+	env.thunder_rumbled.connect(func(intensity: float):
+		Sfx.play("thunder", _rng.randf_range(0.84, 1.06), lerpf(-9.0, -1.5, intensity)))
+
 	maritime = Maritime.new()
 	maritime.vfx = vfx
 	maritime.food = food
@@ -106,7 +116,7 @@ func _ready() -> void:
 	add_child(cam)
 	cam.make_current()
 
-	# 3. Хардкорный оверлей темноты, биолюминесценции, прожекторов, мути, крови, холода и гипоксии
+	# 3. Хардкорный оверлей темноты, ночи, штормовых волн, биолюминесценции, камуфляжа и давления
 	var ov_layer := CanvasLayer.new()
 	ov_layer.layer = 5
 	add_child(ov_layer)
@@ -126,6 +136,7 @@ func _ready() -> void:
 	ui.player = player
 	ui.eco = eco
 	ui.maritime = maritime
+	ui.env = env
 	add_child(ui)
 
 	_connect_signals()
@@ -152,6 +163,8 @@ func _connect_signals() -> void:
 	ui.pause_toggled.connect(func(p: bool): paused = p)
 	ui.open_evo_requested.connect(_try_open_evolution)
 	ui.trigger_ability_requested.connect(func(): player.trigger_ability())
+	ui.toggle_stealth_requested.connect(func(): player.toggle_stealth())
+	ui.cycle_weather_requested.connect(_cycle_weather)
 	ui.mouse_steer_toggled.connect(func(en: bool): player.mouse_steer = en)
 	ui.return_to_title_pressed.connect(_return_to_title)
 
@@ -167,6 +180,11 @@ func _connect_signals() -> void:
 
 # ============================================================ СОСТОЯНИЕ ИГРЫ
 
+func _cycle_weather() -> void:
+	var label := env.cycle_preset()
+	Sfx.play("ui", 1.1, -6.0)
+	ui.show_toast("Атмосфера: %s (%s)" % [label, env.time_label()], Color(0.75, 0.90, 1.0))
+
 func _start_survival() -> void:
 	in_title = false
 	paused = false
@@ -176,9 +194,11 @@ func _start_survival() -> void:
 	player.total_swim_px = 0.0
 	player.swim_mastery = 0.0
 	player.eaten_count = 0
+	player.total_dmg_taken = 0.0
 	player.max_depth_m = 0.0
 	player.discovered_biomes.clear()
 	player.discovered_species.clear()
+	player.adaptations.clear()
 	player.set_species("fry", false, true)
 	cam.position = player.global_position
 	cur_zoom = _ideal_zoom()
@@ -187,7 +207,7 @@ func _start_survival() -> void:
 	eco.populate_around(player.global_position, _view_half(), player.current_size())
 	vfx.reset_motes(player.global_position, _view_half())
 	ui.show_hud()
-	ui.show_toast("ХАРДКОР: ты малёк (7 см)! Прячься в траве от засад щук, бойся крючков, ешь и плавай!", Color(0.95, 0.82, 0.42))
+	ui.show_toast("ХАРДКОР: ты малёк (7 см)! Прячься [C] в траве от засад щук, ешь и плавай!", Color(0.95, 0.82, 0.42))
 	_write_save()
 
 func _continue_save() -> void:
@@ -203,6 +223,7 @@ func _continue_save() -> void:
 	player.total_swim_px = float(sv.get("swim_px", 0.0))
 	player.swim_mastery = clampf(player.total_swim_px / 110000.0, 0.0, 1.0)
 	player.eaten_count = int(sv.get("eaten", 0))
+	player.total_dmg_taken = float(sv.get("dmg_taken", 0.0))
 	player.max_depth_m = float(sv.get("max_depth_m", 0.0))
 	player.discovered_biomes.clear()
 	for b in sv.get("biomes", []):
@@ -210,6 +231,9 @@ func _continue_save() -> void:
 	player.discovered_species.clear()
 	for s in sv.get("species", []):
 		player.discovered_species[String(s)] = true
+	player.adaptations.clear()
+	for ad in sv.get("adaptations", []):
+		player.adaptations[String(ad)] = true
 	player.set_species(String(sv.sp_id), false, false)
 	player.xp = float(sv.get("xp", 0.0))
 	player.global_position = Vector2(float(sv.get("x", 4800.0)), float(sv.get("y", 220.0)))
@@ -295,7 +319,7 @@ func _try_open_evolution() -> void:
 	else:
 		var kids := DB.children_of(player.sp_id)
 		if kids.is_empty():
-			ui.show_toast("Вершина ветви! Нажми [Tab], чтобы выбрать любой из 74 видов.", Color(0.84, 0.88, 0.94))
+			ui.show_toast("Вершина ветви! Нажми [Tab], чтобы выбрать любой из %d видов." % DB.S.size(), Color(0.84, 0.88, 0.94))
 		else:
 			var need := int(ceil(player.next_xp - player.xp))
 			ui.show_toast("До эволюции нужно ещё %d XP (ешь добычу и плавай!)" % need, Color(0.95, 0.80, 0.42))
@@ -318,6 +342,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				if not in_title: ui.toggle_pause()
 			KEY_Q:
 				if not in_title and not paused: player.trigger_ability()
+			KEY_C:
+				if not in_title and not paused: player.toggle_stealth()
+			KEY_T:
+				if not in_title and not paused: _cycle_weather()
 			KEY_E:
 				if not in_title and not paused: _try_open_evolution()
 			KEY_M:
@@ -340,7 +368,6 @@ func _unhandled_input(event: InputEvent) -> void:
 
 # ============================================================ ГЛАВНЫЙ ЦИКЛ
 
-## Реалистичный диапазон зума: от 3.1x (крошечный малёк 7 см) до 0.21x (30-метровый Синий кит рядом с танкером!)
 func _ideal_zoom() -> float:
 	if in_title:
 		return 0.85
@@ -352,10 +379,34 @@ func _view_half() -> Vector2:
 	var vp := get_viewport_rect().size
 	return vp * 0.5 / maxf(0.14, cur_zoom)
 
+func _acoustic_proximities(pos: Vector2) -> Array:
+	var ship_p := 0.0
+	if maritime != null and maritime.has_method("get_map_vessels"):
+		for v in maritime.get_map_vessels():
+			var kind: String = String(v.kind)
+			if kind in ["tanker", "trawler", "icebreaker"]:
+				var dx: float = absf(float(v.x) - pos.x)
+				var dy: float = absf(float(v.y) - pos.y)
+				var d := sqrt(dx * dx + dy * dy)
+				var rng_d := 2800.0 if kind == "tanker" else 1600.0
+				ship_p = maxf(ship_p, clampf(1.0 - d / rng_d, 0.0, 1.0))
+	var vent_p := 0.0
+	if flora != null and pos.y > 11000.0:
+		for vt in flora.vents:
+			var d := Vector2(vt.pos).distance_to(pos)
+			vent_p = maxf(vent_p, clampf(1.0 - d / 1100.0, 0.0, 1.0))
+	var near_isl := false
+	for isl in Biomes.ISLANDS:
+		if absf(pos.x - float(isl[0])) < float(isl[1]) * 1.45:
+			near_isl = true
+			break
+	return [ship_p, vent_p, near_isl]
+
 func _process(dt: float) -> void:
 	var cdt := minf(dt, 0.05)
 
 	if in_title:
+		env.tick(cdt * 0.35, cam.position.x)
 		title_cam_x += 38.0 * cdt
 		if title_cam_x > 46000.0:
 			title_cam_x = 39800.0
@@ -365,15 +416,17 @@ func _process(dt: float) -> void:
 		var vh := _view_half()
 		maritime.tick(cdt, cam.position, vh, null, eco)
 		food.tick(cdt, cam.position, vh, "omni", 25.0)
-		eco.tick(cdt, cam.position, vh, null)
+		eco.tick(cdt, cam.position, vh, null, env)
 		var all_glows: Array = flora.glow_lights + maritime.dynamic_lights
-		vfx.tick(cdt, cam.position, vh, flora.vents, all_glows)
-		_update_shaders(cam.position, 440.0, 0.0, 0.0, 0.0, 0.0)
-		Sfx.update_ambient(cam.position.y, Biomes.biome_at(cam.position.x), true, 0.15)
+		vfx.tick(cdt, cam.position, vh, flora.vents, all_glows, env)
+		_update_shaders(cam.position, 440.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, cdt)
+		var prox := _acoustic_proximities(cam.position)
+		Sfx.update_ambient(cam.position.y, Biomes.biome_at(cam.position.x), true, 0.15, float(prox[0]), float(prox[1]), env.storm_k, env.rain_k, bool(prox[2]), cdt)
 		return
 
 	if not paused:
-		player.tick(cdt, cur_zoom)
+		env.tick(cdt, player.global_position.x)
+		player.tick(cdt, cur_zoom, env)
 		var target_z := _ideal_zoom()
 		cur_zoom = lerpf(cur_zoom, target_z, minf(1.0, cdt * 3.5))
 		cam.zoom = Vector2(cur_zoom, cur_zoom)
@@ -390,25 +443,53 @@ func _process(dt: float) -> void:
 		var vh := _view_half()
 		maritime.tick(cdt, cam.position, vh, player, eco)
 		food.tick(cdt, cam.position, vh, player.sp.diet, player.current_size())
-		eco.tick(cdt, cam.position, vh, player)
+		eco.tick(cdt, cam.position, vh, player, env)
 		var all_glows: Array = flora.glow_lights + maritime.dynamic_lights
-		vfx.tick(cdt, cam.position, vh, flora.vents, all_glows)
-		Sfx.update_ambient(player.global_position.y, player.current_biome, player.in_water, clampf(player.vel.length() / maxf(1.0, float(player.sp.speed)), 0.0, 1.5))
+		vfx.tick(cdt, cam.position, vh, flora.vents, all_glows, env)
+		var prox := _acoustic_proximities(player.global_position)
+		Sfx.update_ambient(player.global_position.y, player.current_biome, player.in_water,
+			clampf(player.vel.length() / maxf(1.0, float(player.sp.speed)), 0.0, 1.5),
+			float(prox[0]), float(prox[1]), env.storm_k, env.rain_k, bool(prox[2]), cdt)
 
 		_autosave_timer += cdt
 		if _autosave_timer >= 20.0:
 			_autosave_timer = 0.0
 			_write_save()
 
-	_update_shaders(player.global_position, player.light_radius(), player.damage_flash, player.bleed_level, player.cold_level, player.suffocate_level)
+	_update_shaders(player.global_position, player.light_radius(), player.damage_flash,
+		player.bleed_level, player.cold_level, player.suffocate_level,
+		player.camo_level, player.pressure_level, cdt)
 
-func _update_shaders(focus_pos: Vector2, light_r: float, dmg_flash: float, bleed_l: float, cold_l: float, suff_l: float) -> void:
+func _update_shaders(focus_pos: Vector2, light_r: float, dmg_flash: float, bleed_l: float, cold_l: float, suff_l: float, camo_l: float, press_l: float, dt: float) -> void:
 	var vp_size := get_viewport_rect().size
 	var cam_p := cam.position + cam.offset
 
 	bg_mat.set_shader_parameter("cam_pos", cam_p)
 	bg_mat.set_shader_parameter("cam_zoom", cur_zoom)
 	bg_mat.set_shader_parameter("screen_size", vp_size)
+	bg_mat.set_shader_parameter("daylight", env.daylight)
+	bg_mat.set_shader_parameter("twilight", env.twilight)
+	bg_mat.set_shader_parameter("sun_dir_x", env.sun_dir_x)
+	bg_mat.set_shader_parameter("sun_elev", env.sun_elev)
+	bg_mat.set_shader_parameter("storm_k", env.storm_k)
+	bg_mat.set_shader_parameter("wind_strength", env.wind_strength)
+	bg_mat.set_shader_parameter("wave_amp", env.wave_amp)
+	bg_mat.set_shader_parameter("lightning_flash", env.lightning_flash)
+
+	if world != null and world.terrain_mat != null:
+		world.terrain_mat.set_shader_parameter("daylight", env.daylight)
+		world.terrain_mat.set_shader_parameter("twilight", env.twilight)
+		world.terrain_mat.set_shader_parameter("storm_k", env.storm_k)
+
+	# Периодически обновляем каустику на общих материалах NPC
+	_mat_caustic_cd -= dt
+	if _mat_caustic_cd <= 0.0:
+		_mat_caustic_cd = 0.25
+		var ca_amt := env.daylight * (1.0 - env.storm_k * 0.65) * 0.65
+		for k in CreatureArt._mat_cache:
+			var m: ShaderMaterial = CreatureArt._mat_cache[k]
+			if m != null:
+				m.set_shader_parameter("caustic_amount", ca_amt)
 
 	ov_mat.set_shader_parameter("cam_pos", cam_p)
 	ov_mat.set_shader_parameter("cam_zoom", cur_zoom)
@@ -422,6 +503,13 @@ func _update_shaders(focus_pos: Vector2, light_r: float, dmg_flash: float, bleed
 	ov_mat.set_shader_parameter("bleed_level", bleed_l)
 	ov_mat.set_shader_parameter("cold_level", cold_l)
 	ov_mat.set_shader_parameter("suffocate_level", suff_l)
+	ov_mat.set_shader_parameter("camo_level", camo_l)
+	ov_mat.set_shader_parameter("pressure_level", press_l)
+	ov_mat.set_shader_parameter("daylight", env.daylight)
+	ov_mat.set_shader_parameter("storm_k", env.storm_k)
+	ov_mat.set_shader_parameter("wind_strength", env.wind_strength)
+	ov_mat.set_shader_parameter("wave_amp", env.wave_amp)
+	ov_mat.set_shader_parameter("lightning_flash", env.lightning_flash)
 
 	# До 32 ближайших источников света: батискаф, фонари дайверов, гидротермальные источники, биолюминесценция
 	var lights: Array[Vector4] = []
@@ -459,8 +547,10 @@ func _write_save() -> void:
 		"sp_id": player.sp_id, "x": player.global_position.x, "y": player.global_position.y,
 		"xp": player.xp, "hp": player.hp, "hunger": player.hunger,
 		"swim_px": player.total_swim_px, "eaten": player.eaten_count,
+		"dmg_taken": player.total_dmg_taken,
 		"max_depth_m": player.max_depth_m, "sandbox": player.sandbox_mode,
-		"biomes": player.discovered_biomes.keys(), "species": player.discovered_species.keys()
+		"biomes": player.discovered_biomes.keys(), "species": player.discovered_species.keys(),
+		"adaptations": player.adaptations.keys()
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f != null:

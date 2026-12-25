@@ -13,12 +13,15 @@ signal teleport_world_pressed(world_pos: Vector2)
 signal pause_toggled(paused: bool)
 signal open_evo_requested
 signal trigger_ability_requested
+signal toggle_stealth_requested
+signal cycle_weather_requested
 signal mouse_steer_toggled(enabled: bool)
 signal return_to_title_pressed
 
 var player: Player
 var eco: Ecosystem
 var maritime: Node
+var env: EnvironmentSim
 
 var title_root: Control
 var btn_continue: Button
@@ -43,7 +46,9 @@ var bar_air: ProgressBar
 var lbl_air: Label
 var lbl_stealth: Label
 var lbl_bleed: Label
+var lbl_electro: Label
 var lbl_swim: Label
+var lbl_adapt: Label
 
 var lbl_biome: Label
 var lbl_env: Label
@@ -59,6 +64,8 @@ var bar_xp: ProgressBar
 var lbl_xp: Label
 var btn_evolve: Button
 var btn_ability: Button
+var btn_stealth: Button
+var btn_weather: Button
 var btn_mouse: Button
 var btn_mute: Button
 
@@ -78,6 +85,7 @@ var death_stats_lbl: Label
 
 var pause_chk_mouse: CheckBox
 var pause_chk_mute: CheckBox
+var pause_adapt_lbl: Label
 
 var _pulse_t: float = 0.0
 
@@ -180,7 +188,7 @@ func _build_title() -> void:
 	title_root.add_child(center)
 
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(610, 0)
+	card.custom_minimum_size = Vector2(630, 0)
 	card.add_theme_stylebox_override("panel", _panel_style(Color(0.02, 0.03, 0.05, 0.90), Color(0.82, 0.56, 0.22, 0.78), 5))
 	center.add_child(card)
 
@@ -188,7 +196,7 @@ func _build_title() -> void:
 	vb.add_theme_constant_override("separation", 10)
 	card.add_child(vb)
 
-	var tag := _lbl("HARDCORE DEEP OCEAN SURVIVAL  •  120 КМ × 11 000 М", 11, Color(0.92, 0.56, 0.24))
+	var tag := _lbl("LIVING OCEAN ULTRA-REALISM v2.0  •  120 КМ × 11 000 М  •  %d ВИДОВ" % DB.S.size(), 11, Color(0.92, 0.56, 0.24))
 	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(tag)
 
@@ -196,7 +204,7 @@ func _build_title() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(title)
 
-	var sub := _lbl("Реалистичный масштаб (от 7 см малька до 30-метрового Синего кита), косяки рыб, кровотечение, течения, острова, пляжи, дайверы, рыболовные траулеры и нефтяные танкеры", 13, Color(0.76, 0.82, 0.88))
+	var sub := _lbl("Цикл дня и ночи, штормы, подводная акустика, ночная миграция глубин, станции очистки, электрорецепция, падальщики, камуфляж [C], острова, дайверы, траулеры и танкеры", 13, Color(0.76, 0.82, 0.88))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vb.add_child(sub)
@@ -221,19 +229,19 @@ func _build_title() -> void:
 	vb.add_child(btn_continue)
 
 	var btn_free := Button.new()
-	btn_free.text = "СВОБОДНЫЙ ВЫБОР ВИДА (любой из 74 — кит, акула, кракен...)"
+	btn_free.text = "СВОБОДНЫЙ ВЫБОР ВИДА (любой из %d — кит, акула, парусник, кракен...)" % DB.S.size()
 	_style_btn(btn_free, Color(0.16, 0.18, 0.24), 15, Color(0.86, 0.64, 0.26))
 	btn_free.pressed.connect(func():
 		Sfx.play("ui")
 		open_catalog(true))
 	vb.add_child(btn_free)
 
-	var tips := _lbl("Осторожно: запах крови привлекает акул • остерегайся крючков рыбаков, траловых сетей и винтов танкеров!\nЕшь добычу и много плавай, чтобы расти и эволюционировать.", 12, Color(0.86, 0.74, 0.56))
+	var tips := _lbl("Скрывайся [C] для засадного крита +60% • ищи губанов-чистильщиков на рифе для лечения\nОстерегайся запаха крови, крючков, сетей, винтов танкеров и штормовых молний!", 12, Color(0.86, 0.74, 0.56))
 	tips.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tips.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vb.add_child(tips)
 
-	var ctrl := _lbl("WASD / Стрелки / ЛКМ — плыть  •  Пробел / ПКМ — ускорение / порвать леску  •  Q — способность\nE — эволюция  •  M — тактическая карта  •  Tab — выбор вида  •  Колесо — зум  •  Esc — пауза", 11, Color(0.58, 0.66, 0.74))
+	var ctrl := _lbl("WASD / ЛКМ — плыть • Пробел / ПКМ — рывок • Q — способность • C — стелс/камуфляж • T — погода/время\nE — эволюция • M — карта 120 км • Tab — бестиарий (%d видов) • Колесо — зум • Esc — пауза" % DB.S.size(), 11, Color(0.58, 0.66, 0.74))
 	ctrl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(ctrl)
 
@@ -269,6 +277,7 @@ func _build_hud() -> void:
 	# --- Верхний левый блок: биометрия существа
 	var tl := PanelContainer.new()
 	tl.position = Vector2(12, 12)
+	tl.custom_minimum_size = Vector2(298, 0)
 	tl.add_theme_stylebox_override("panel", _panel_style(Color(0.03, 0.04, 0.06, 0.84), Color(0.68, 0.48, 0.22, 0.58), 4))
 	hud_root.add_child(tl)
 
@@ -311,22 +320,31 @@ func _build_hud() -> void:
 	tl_vb.add_child(air_box)
 
 	var badges := HBoxContainer.new()
-	badges.add_theme_constant_override("separation", 8)
+	badges.add_theme_constant_override("separation", 6)
 	tl_vb.add_child(badges)
 	lbl_swim = _lbl("Проплыто: 0 м", 11, Color(0.64, 0.76, 0.84))
-	lbl_stealth = _lbl("[УКРЫТИЕ]", 11, Color(0.42, 0.92, 0.56))
+	lbl_stealth = _lbl("[КАМУФЛЯЖ]", 11, Color(0.42, 0.94, 0.62))
 	lbl_stealth.visible = false
+	lbl_electro = _lbl("[ЭЛЕКТРО]", 11, Color(0.98, 0.82, 0.32))
+	lbl_electro.visible = false
 	lbl_bleed = _lbl("[КРОВЬ!]", 11, Color(1.0, 0.22, 0.22))
 	lbl_bleed.visible = false
 	badges.add_child(lbl_swim)
 	badges.add_child(lbl_stealth)
+	badges.add_child(lbl_electro)
 	badges.add_child(lbl_bleed)
 
-	# --- Верхний центр: тактическая телеметрия среды
+	lbl_adapt = _lbl("", 10, Color(0.48, 0.94, 0.84))
+	lbl_adapt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl_adapt.custom_minimum_size = Vector2(276, 0)
+	lbl_adapt.visible = false
+	tl_vb.add_child(lbl_adapt)
+
+	# --- Верхний центр: тактическая телеметрия среды, времени суток и погоды
 	var tc := VBoxContainer.new()
 	tc.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	tc.offset_left = -275
-	tc.offset_right = 275
+	tc.offset_left = -310
+	tc.offset_right = 310
 	tc.offset_top = 12
 	tc.offset_bottom = 155
 	tc.alignment = BoxContainer.ALIGNMENT_BEGIN
@@ -343,7 +361,7 @@ func _build_hud() -> void:
 	env_panel.add_child(env_vb)
 	lbl_biome = _lbl("ПРЕСНОЕ ОЗЕРО  •  ЭПИПЕЛАГИАЛЬ", 14, Color(0.92, 0.95, 0.98))
 	lbl_biome.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl_env = _lbl("120 м  •  13 ATM  •  +16.0°C  •  Пресная", 11, Color(0.68, 0.78, 0.85))
+	lbl_env = _lbl("120 м  •  13 ATM  •  +16.0°C  •  10:30 Ясно", 11, Color(0.68, 0.78, 0.85))
 	lbl_env.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	env_vb.add_child(lbl_biome)
 	env_vb.add_child(lbl_env)
@@ -392,8 +410,8 @@ func _build_hud() -> void:
 	# --- Нижняя тактическая панель
 	var bc := PanelContainer.new()
 	bc.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	bc.offset_left = -360
-	bc.offset_right = 360
+	bc.offset_left = -430
+	bc.offset_right = 430
 	bc.offset_top = -90
 	bc.offset_bottom = -10
 	bc.add_theme_stylebox_override("panel", _panel_style(Color(0.03, 0.04, 0.06, 0.86), Color(0.62, 0.46, 0.22, 0.55), 4))
@@ -430,7 +448,7 @@ func _build_hud() -> void:
 	xp_hb.add_child(btn_evolve)
 
 	var act_hb := HBoxContainer.new()
-	act_hb.add_theme_constant_override("separation", 6)
+	act_hb.add_theme_constant_override("separation", 5)
 	bc_vb.add_child(act_hb)
 
 	btn_ability = Button.new()
@@ -440,9 +458,15 @@ func _build_hud() -> void:
 	btn_ability.pressed.connect(func(): trigger_ability_requested.emit())
 	act_hb.add_child(btn_ability)
 
+	btn_stealth = Button.new()
+	btn_stealth.text = "[C] Стелс"
+	_style_btn(btn_stealth, Color(0.10, 0.20, 0.18), 11, Color(0.38, 0.84, 0.62))
+	btn_stealth.pressed.connect(func(): toggle_stealth_requested.emit())
+	act_hb.add_child(btn_stealth)
+
 	var btn_cat := Button.new()
-	btn_cat.text = "[Tab] 74 вида"
-	_style_btn(btn_cat, Color(0.14, 0.16, 0.22), 12, Color(0.80, 0.60, 0.24))
+	btn_cat.text = "[Tab] %d видов" % DB.S.size()
+	_style_btn(btn_cat, Color(0.14, 0.16, 0.22), 11, Color(0.80, 0.60, 0.24))
 	btn_cat.pressed.connect(func():
 		Sfx.play("ui")
 		open_catalog(false))
@@ -450,14 +474,20 @@ func _build_hud() -> void:
 
 	var btn_map := Button.new()
 	btn_map.text = "[M] Карта"
-	_style_btn(btn_map, Color(0.12, 0.17, 0.22), 12, Color(0.55, 0.72, 0.80))
+	_style_btn(btn_map, Color(0.12, 0.17, 0.22), 11, Color(0.55, 0.72, 0.80))
 	btn_map.pressed.connect(func():
 		Sfx.play("ui")
 		toggle_map())
 	act_hb.add_child(btn_map)
 
+	btn_weather = Button.new()
+	btn_weather.text = "[T] Погода"
+	_style_btn(btn_weather, Color(0.11, 0.14, 0.20), 11, Color(0.52, 0.68, 0.88))
+	btn_weather.pressed.connect(func(): cycle_weather_requested.emit())
+	act_hb.add_child(btn_weather)
+
 	btn_mouse = Button.new()
-	btn_mouse.text = "[F] Мышь: ВЫКЛ"
+	btn_mouse.text = "[F] Мышь"
 	_style_btn(btn_mouse, Color(0.10, 0.12, 0.16), 11, Color(0.42, 0.48, 0.54))
 	btn_mouse.pressed.connect(func():
 		Sfx.play("ui")
@@ -521,10 +551,21 @@ func _refresh_hud() -> void:
 		lbl_air.text = "%d с" % int(ceil(player.air))
 
 	lbl_stealth.visible = player.is_stealthed()
+	lbl_electro.visible = player.has_electroreception()
 	lbl_bleed.visible = player.bleed_timer > 0.0
 	var swim_m := int(player.total_swim_px / Biomes.PX_PER_M)
 	var bonus_pct := int(round(player.swim_mastery * 16.0))
 	lbl_swim.text = "Проплыто: %d м (+%d%%)" % [swim_m, bonus_pct]
+
+	if player.adaptations.size() > 0:
+		var ad_names: Array[String] = []
+		for k in player.adaptations:
+			if Player.ADAPTATION_INFO.has(k):
+				ad_names.append(String(Player.ADAPTATION_INFO[k][0]))
+		lbl_adapt.text = "Адаптации (%d/5): %s" % [ad_names.size(), ", ".join(ad_names)]
+		lbl_adapt.visible = true
+	else:
+		lbl_adapt.visible = false
 
 	var x := player.global_position.x
 	var y := player.global_position.y
@@ -535,8 +576,11 @@ func _refresh_hud() -> void:
 	var sal_txt := "Пресная" if sal < 0.2 else ("Солоноватая" if sal < 0.8 else "Солёная")
 	if Biomes.is_arctic_cold(x):
 		sal_txt = "Ледяная"
+	var env_txt := ""
+	if env != null:
+		env_txt = "  •  %s %s (%s)" % [env.time_label(), env.period_label(), env.weather_label(x)]
 	lbl_biome.text = "%s  •  %s" % [Biomes.display_name(x, y).to_upper(), Biomes.zone_name(y)]
-	lbl_env.text = "Глубина: %d м (до %d м)  •  %.1f ATM  •  %+.1f°C  •  %s" % [depth_m, int(player.max_depth_allowed() * Biomes.DEPTH_TO_M), atm, temp, sal_txt]
+	lbl_env.text = "%d м (до %d м)  •  %.1f ATM  •  %+.1f°C  •  %s%s" % [depth_m, int(player.max_depth_allowed() * Biomes.DEPTH_TO_M), atm, temp, sal_txt, env_txt]
 
 	warn_box.visible = player.env_warn != ""
 	if warn_box.visible:
@@ -576,7 +620,8 @@ func _refresh_hud() -> void:
 			btn_ability.text = "[Q] %s — ГОТОВО" % short_name
 			btn_ability.disabled = false
 
-	btn_mouse.text = "[F] Мышь: ВКЛ" if player.mouse_steer else "[F] Мышь: ВЫКЛ"
+	btn_stealth.text = "[C] Стелс: ВКЛ" if player.stealth_toggle else "[C] Стелс"
+	btn_mouse.text = "[F] Мышь: ВКЛ" if player.mouse_steer else "[F] Мышь"
 
 	minimap.player_pos = player.global_position
 	minimap.discovered_biomes = player.discovered_biomes
@@ -653,7 +698,7 @@ func _build_evo_panel() -> void:
 	vb.add_child(foot)
 
 	var btn_any := Button.new()
-	btn_any.text = "Выбрать любой из 74 видов (свободный режим)"
+	btn_any.text = "Выбрать любой из %d видов (свободный режим)" % DB.S.size()
 	_style_btn(btn_any, Color(0.14, 0.18, 0.26), 14, Color(0.82, 0.62, 0.26))
 	btn_any.pressed.connect(func():
 		Sfx.play("ui")
@@ -686,19 +731,19 @@ func open_evolution() -> void:
 func _make_evo_card(id: String) -> Control:
 	var sp: Dictionary = DB.get_sp(id)
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(252, 370)
+	card.custom_minimum_size = Vector2(252, 375)
 	card.add_theme_stylebox_override("panel", _panel_style(Color(0.05, 0.07, 0.10, 0.96), Color(0.55, 0.65, 0.74, 0.55), 4))
 
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 6)
+	vb.add_theme_constant_override("separation", 5)
 	card.add_child(vb)
 
 	var prev_box := PanelContainer.new()
-	prev_box.custom_minimum_size = Vector2(220, 108)
+	prev_box.custom_minimum_size = Vector2(220, 102)
 	prev_box.add_theme_stylebox_override("panel", _panel_style(Color(0.03, 0.10, 0.16, 0.95), Color(0.35, 0.55, 0.68, 0.42), 3))
 	vb.add_child(prev_box)
 	var pv := CreaturePreview.new()
-	pv.custom_minimum_size = Vector2(200, 92)
+	pv.custom_minimum_size = Vector2(200, 88)
 	pv.set_species(id)
 	prev_box.add_child(pv)
 
@@ -711,11 +756,17 @@ func _make_evo_card(id: String) -> Control:
 	hab.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vb.add_child(hab)
 
+	var tr_txt := DB.traits_text(sp)
+	if tr_txt != "":
+		var tr_lbl := _lbl(tr_txt, 10, Color(0.45, 0.94, 0.82))
+		tr_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		vb.add_child(tr_lbl)
+
 	var stats := _lbl("HP: %d  •  Укус: %d  •  Скор.: %d\nДлина: %s" % [int(sp.hp), int(sp.bite), int(sp.speed), DB.format_length(float(sp.real_m))], 12, Color(0.95, 0.80, 0.44))
 	stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(stats)
 
-	var desc := _lbl(sp.desc, 12, Color(0.80, 0.84, 0.88))
+	var desc := _lbl(sp.desc, 11, Color(0.80, 0.84, 0.88))
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	desc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vb.add_child(desc)
@@ -736,7 +787,7 @@ func _make_evo_card(id: String) -> Control:
 	vb.add_child(btn)
 	return card
 
-# ============================================================ 4. КАТАЛОГ ВСЕХ 74 ВИДОВ
+# ============================================================ 4. КАТАЛОГ ВСЕХ 110 ВИДОВ
 
 func _build_catalog_panel() -> void:
 	catalog_panel = Control.new()
@@ -767,7 +818,7 @@ func _build_catalog_panel() -> void:
 	ttl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_hb.add_child(ttl)
 
-	catalog_info_lbl = _lbl("Всего видов: 74", 12, Color(0.74, 0.80, 0.86))
+	catalog_info_lbl = _lbl("Всего видов: %d" % DB.S.size(), 12, Color(0.74, 0.80, 0.86))
 	top_hb.add_child(catalog_info_lbl)
 
 	var btn_x := Button.new()
@@ -779,20 +830,21 @@ func _build_catalog_panel() -> void:
 	top_hb.add_child(btn_x)
 
 	var tabs := HBoxContainer.new()
-	tabs.add_theme_constant_override("separation", 6)
+	tabs.add_theme_constant_override("separation", 5)
 	vb.add_child(tabs)
 	var filters := [
-		["all", "Все виды (74)"],
+		["all", "Все (%d)" % DB.S.size()],
 		["whales", "Киты и гиганты"],
-		["sharks", "Акулы и хищники"],
+		["sharks", "Акулы, скаты, хищники"],
 		["fresh", "Пресные и болота"],
 		["reef", "Рифы и океан"],
-		["trench", "Марианская впадина"],
-		["arctic", "Ледяной океан"]]
+		["inverts", "Моллюски, раки, медузы"],
+		["trench", "Впадина"],
+		["arctic", "Арктика"]]
 	for f in filters:
 		var fb := Button.new()
 		fb.text = f[1]
-		_style_btn(fb, Color(0.10, 0.15, 0.22), 12, Color(0.55, 0.68, 0.78))
+		_style_btn(fb, Color(0.10, 0.15, 0.22), 11, Color(0.55, 0.68, 0.78))
 		var fk: String = f[0]
 		fb.pressed.connect(func():
 			Sfx.play("ui")
@@ -825,11 +877,14 @@ func open_catalog(from_title: bool) -> void:
 	_populate_catalog()
 
 func _match_filter(sp: Dictionary) -> bool:
+	var plan: String = String(sp.art.plan)
 	match _catalog_filter:
 		"whales":
-			return sp.art.plan == "whale" or sp.id in ["manta", "megalodon", "mosasaur", "kraken", "giant_squid", "oarfish", "sunfish"]
+			return plan == "whale" or plan == "hippo" or sp.id in ["manta", "whale_shark", "megalodon", "mosasaur", "kraken", "giant_squid", "magnapinna", "oarfish", "sunfish", "manatee", "walrus"]
 		"sharks":
-			return sp.art.plan == "shark" or sp.id in ["pike", "barracuda", "swordfish", "caiman", "saltcroc", "moray", "piranha", "polar_bear", "orca"]
+			return plan == "shark" or plan == "ray" or sp.id in ["pike", "barracuda", "swordfish", "sailfish", "caiman", "saltcroc", "moray", "piranha", "goliath_tigerfish", "polar_bear", "orca", "leopard_seal", "viperfish"]
+		"inverts":
+			return plan in ["squid", "octopus", "cuttle", "jelly", "man_o_war", "nautilus", "shrimp", "crab"]
 		"fresh":
 			return sp.fresh or sp.biomes.has(Biomes.FRESH) or sp.biomes.has(Biomes.SWAMP) or sp.biomes.has(Biomes.ESTUARY)
 		"reef":
@@ -857,15 +912,15 @@ func _populate_catalog() -> void:
 		var border := Color(0.84, 0.62, 0.24, 0.72) if seen else Color(0.32, 0.40, 0.48, 0.48)
 		var card := PanelContainer.new()
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		card.custom_minimum_size = Vector2(205, 198)
+		card.custom_minimum_size = Vector2(205, 210)
 		card.add_theme_stylebox_override("panel", _panel_style(Color(0.05, 0.07, 0.10, 0.95), border, 4))
 
 		var vb := VBoxContainer.new()
-		vb.add_theme_constant_override("separation", 4)
+		vb.add_theme_constant_override("separation", 3)
 		card.add_child(vb)
 
 		var pv := CreaturePreview.new()
-		pv.custom_minimum_size = Vector2(180, 74)
+		pv.custom_minimum_size = Vector2(180, 72)
 		pv.set_species(id)
 		vb.add_child(pv)
 
@@ -877,8 +932,11 @@ func _populate_catalog() -> void:
 		info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		vb.add_child(info)
 
-		var hab := _lbl(Biomes.NAMES[DB.primary_biome(id)], 10, Color(0.58, 0.76, 0.84))
+		var hab_s: String = str(Biomes.NAMES[DB.primary_biome(id)])
+		var tr_s: String = DB.traits_text(sp)
+		var hab := _lbl(hab_s if tr_s == "" else "%s • %s" % [hab_s, tr_s], 10, Color(0.54, 0.80, 0.86))
 		hab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		hab.clip_text = true
 		vb.add_child(hab)
 
 		var btn := Button.new()
@@ -1030,7 +1088,7 @@ func _build_death_panel() -> void:
 	vb.add_child(b2)
 
 	var b3 := Button.new()
-	b3.text = "ВЫБРАТЬ ЛЮБОЙ ВИД (74 ВИДА)"
+	b3.text = "ВЫБРАТЬ ЛЮБОЙ ВИД (%d ВИДОВ)" % DB.S.size()
 	_style_btn(b3, Color(0.16, 0.18, 0.26), 14, Color(0.84, 0.62, 0.26))
 	b3.pressed.connect(func():
 		Sfx.play("ui")
@@ -1042,9 +1100,10 @@ func show_death(cause: String) -> void:
 	close_modals()
 	death_cause_lbl.text = "ПРИЧИНА ГИБЕЛИ: %s" % cause
 	if player != null:
-		death_stats_lbl.text = "Вид: %s (%s)\nПроплыто: %d м  •  Добыто: %d\nМакс. глубина: %d м  •  Биомов: %d / 8  •  Видов: %d" % [
+		death_stats_lbl.text = "Вид: %s (%s)\nПроплыто: %d м  •  Добыто: %d  •  Адаптаций: %d / 5\nМакс. глубина: %d м  •  Биомов: %d / 8  •  Видов: %d / %d" % [
 			player.sp.name, DB.format_length(player.current_real_m()), int(player.total_swim_px / Biomes.PX_PER_M),
-			player.eaten_count, int(player.max_depth_m), player.discovered_biomes.size(), player.discovered_species.size()]
+			player.eaten_count, player.adaptations.size(), int(player.max_depth_m),
+			player.discovered_biomes.size(), player.discovered_species.size(), DB.S.size()]
 	death_panel.visible = true
 
 # ============================================================ 7. ПАУЗА
@@ -1061,7 +1120,7 @@ func _build_pause_panel() -> void:
 	pause_panel.add_child(center)
 
 	var box := PanelContainer.new()
-	box.custom_minimum_size = Vector2(420, 0)
+	box.custom_minimum_size = Vector2(460, 0)
 	box.add_theme_stylebox_override("panel", _panel_style(Color(0.03, 0.04, 0.06, 0.96), Color(0.76, 0.54, 0.22, 0.72), 5))
 	center.add_child(box)
 
@@ -1072,6 +1131,10 @@ func _build_pause_panel() -> void:
 	var t := _lbl("ПАУЗА", 26, Color(0.94, 0.82, 0.44))
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(t)
+
+	pause_adapt_lbl = _lbl("", 11, Color(0.74, 0.92, 0.84))
+	pause_adapt_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vb.add_child(pause_adapt_lbl)
 
 	pause_chk_mouse = CheckBox.new()
 	pause_chk_mouse.text = "Постоянное следование за мышью [F]"
@@ -1094,7 +1157,7 @@ func _build_pause_panel() -> void:
 	vb.add_child(b_res)
 
 	var b_cat := Button.new()
-	b_cat.text = "СМЕНИТЬ ВИД (74 ВИДА)"
+	b_cat.text = "СМЕНИТЬ ВИД (%d ВИДОВ)" % DB.S.size()
 	_style_btn(b_cat, Color(0.16, 0.18, 0.26), 14, Color(0.84, 0.62, 0.26))
 	b_cat.pressed.connect(func():
 		Sfx.play("ui")
@@ -1134,6 +1197,14 @@ func toggle_pause() -> void:
 	else:
 		if player != null:
 			pause_chk_mouse.button_pressed = player.mouse_steer
+			var lines := PackedStringArray()
+			for k in Player.ADAPTATION_INFO.keys():
+				var info: Array = Player.ADAPTATION_INFO[k]
+				if player.adaptations.has(k):
+					lines.append("✓ %s — %s" % [info[0], info[1]])
+				else:
+					lines.append("○ %s (закрыто)" % info[0])
+			pause_adapt_lbl.text = "АДАПТАЦИИ (%d/5):\n%s" % [player.adaptations.size(), "\n".join(lines)]
 		pause_chk_mute.button_pressed = Sfx.is_muted()
 		pause_panel.visible = true
 		pause_toggled.emit(true)
